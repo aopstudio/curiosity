@@ -145,7 +145,7 @@
 			await persist(ctx,next);
 		} catch (err) {
 			if (!signal.aborted) note = err instanceof ApiError && err.status === 409
-				? '其他设备已更新推荐，请重新加载。' : '操作未全部完成，请重新加载以核对。';
+				? '推荐已更新，请重新加载。' : '操作未全部完成，请重新加载以核对。';
 		} finally { busy = false; }
 	}
 
@@ -190,7 +190,7 @@
 			{#if ctx && !loading && !error}
 				<p class="page-lead">
 					{#if ctx.profile.cold_start}先随意读读，或<a class="text-link" href="/settings#profile">选几个兴趣</a>。{/if}
-					{#if ctx.retain_daily}已保留今天的推荐顺序。{:else}今天的顺序只在当前标签页内保留。{/if}
+					{#if ctx.retain_daily}已保留今天的推荐顺序。{:else}今天的顺序仅在本次使用期间保留。{/if}
 				</p>
 			{/if}
 		</header>
@@ -231,7 +231,7 @@
 				</article>
 			{/each}
 			<p class="small muted">摘要节选自维基百科贡献者，转为纯文本 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></p>
-			<a class="text-link" href="/settings#preferences">调整推荐比例与同步设置 →</a>
+			<a class="text-link" href="/settings#preferences">调整推荐比例与保存设置 →</a>
 		{/if}
 		{#if session.prefs?.history_enabled && session.prefs.weekly_digest}<JourneyReport compact />{/if}
 	</main>
@@ -264,5 +264,5 @@
 	button:disabled { opacity: .55; cursor: default; }
 	.stat { justify-content: space-between; margin: 10px 0; }
 	.notice { position: sticky; z-index: 10; top: 10px; background: var(--accent-soft); color: var(--accent-deep); padding: 12px 16px; border-radius: var(--radius); }
-	@media(max-width: 767px) { .notice { top: 64px; } }
+	@media(max-width: 1023px) { .notice { top: calc(64px + env(safe-area-inset-top)); } }
 </style>

@@ -138,10 +138,8 @@
 			<div
 				class="drawer-backdrop"
 				role="presentation"
-				onclick={() => (drawerOpen = false)}
-				onkeydown={(e) => {
-					if (e.key === 'Escape') drawerOpen = false;
-				}}
+				onclick={e => { if (e.target === e.currentTarget) drawerOpen = false; }}
+				onkeydown={e => { if (e.key === 'Escape') drawerOpen = false; }}
 			>
 				<div
 					class="drawer"
@@ -149,8 +147,6 @@
 					aria-modal="true"
 					aria-label="导航"
 					tabindex="-1"
-					onclick={(e) => e.stopPropagation()}
-					onkeydown={(e) => e.stopPropagation()}
 				>
 					<button class="icon-btn drawer__close" onclick={() => (drawerOpen = false)} aria-label="关闭导航">
 						<Icon name="close" size={19} />

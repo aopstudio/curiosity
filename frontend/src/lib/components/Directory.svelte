@@ -185,7 +185,7 @@
 			<input type="search" required maxlength="100" bind:value={input} aria-label="搜索维基百科" placeholder="搜索词条，例如量子力学" />
 			<button class="btn btn--primary btn--sm">搜索</button>
 		</form>
-		<p class="small muted">浏览器直接查询维基服务。{#if session.prefs?.history_enabled}正在保存探索历史。{:else}探索历史已关闭。{/if} <a class="text-link" href="/settings#data">隐私设置</a></p>
+		<p class="small muted">设备直接查询维基服务。{#if session.prefs?.history_enabled}正在保存探索历史。{:else}探索历史已关闭。{/if} <a class="text-link" href="/settings#data">隐私设置</a></p>
 		{#if exploring}<a class="text-link" href="/">随机读一篇 ↗</a>{/if}
 		{#if !home && !query}
 			<div class="chip-row">{#each topics as d}<a class="chip" href={lookup(d.name)}>{d.name}</a>{/each}</div>
