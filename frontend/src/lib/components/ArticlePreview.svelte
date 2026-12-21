@@ -1,4 +1,5 @@
 <script lang="ts">
+	import WikiNotice from '$lib/components/WikiNotice.svelte';
 	import type { Entry, Illustration, Saved } from '$lib/wiki';
 	let { entry, onRead, image, current, busy, legacy, change }: {
 		entry: Entry;
@@ -17,7 +18,7 @@
 			<img src={image.url} alt={entry.title + '的百科配图'} referrerpolicy="no-referrer"
 				onerror={e => { if (e.currentTarget.parentElement) e.currentTarget.parentElement.hidden = true; }} />
 			<figcaption>
-				<a href={image.source} target="_blank" rel="noreferrer">图片来源 ↗</a> · {image.author} ·
+				<a href={image.source} target="_blank" rel="noreferrer">图片来源 ↗</a>{#if image.title} · {image.title}{/if} · {image.author} ·
 				<a href={image.licenseUrl} target="_blank" rel="noreferrer">{image.license}</a>
 			</figcaption>
 		</figure>
@@ -33,12 +34,13 @@
 			{#if current && entry.revision !== current.revision}<button disabled={busy} onclick={() => change(entry, 'save')}>更新摘要</button>{/if}
 		{/if}
 	</div>
-	<p class="small muted">维基百科贡献者 · 导言节选，转为纯文本 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
+	<p class="small muted"><WikiNotice />
 		{#if entry.revision}<a href={'https://zh.wikipedia.org/w/index.php?oldid=' + entry.revision} target="_blank" rel="noreferrer">来源版本</a>{/if}
 		{#if entry.description} · 描述来自 Wikidata（CC0）{/if}</p>
 </article>
 
 <style>
+	figcaption { overflow-wrap: anywhere; }
 	figure { float: right; width: min(38%,270px); margin: 0 0 12px 22px; }
 	img { max-height: 230px; object-fit: contain; margin: auto; border-radius: 10px; }
 	figcaption { font-size: 12px; color: var(--secondary); margin-top: 6px; }

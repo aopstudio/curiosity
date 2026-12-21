@@ -187,7 +187,21 @@ def _export_data(db: Session, user: User) -> dict:
         "directory_profile": daily["profile"],
         "reader_rules": rules_for(db, user.id),
         "activity": [public_activity(row) for row in db.scalars(activity_query(user.id))],
-        "directory": [row.snapshot for row in db.scalars(select(DirectoryEntry).where(DirectoryEntry.user_id == user.id))],
+        "content_sources": {
+            "summary": "维基百科贡献者 · 导言节选，已转为纯文本 · CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/",
+            "description": "Wikidata · CC0 https://creativecommons.org/publicdomain/zero/1.0/",
+        },
+        "directory": [
+            {
+                **row.snapshot,
+                "source_url": (
+                    f"https://zh.wikipedia.org/w/index.php?oldid={row.snapshot['revision']}"
+                    if row.snapshot.get("revision")
+                    else f"https://zh.wikipedia.org/?curid={row.pageid}"
+                ),
+            }
+            for row in db.scalars(select(DirectoryEntry).where(DirectoryEntry.user_id == user.id))
+        ],
         "exported_at": iso_z(utcnow()),
         "profile": {
             "id": user.id,

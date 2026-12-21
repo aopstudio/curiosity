@@ -337,7 +337,7 @@ export async function peers(qid: string, edges: Promise<Edge[]>, signal: AbortSi
 	return rankCategories(context, groups, wd);
 }
 
-export type Illustration = { url: string; source: string; license: string; licenseUrl: string; author: string };
+export type Illustration = { url: string; source: string; license: string; licenseUrl: string; author: string; title: string };
 
 export function licensedImage(info?: ImageInfo): Illustration | null {
 	const meta = info?.extmetadata;
@@ -346,19 +346,28 @@ export function licensedImage(info?: ImageInfo): Illustration | null {
 	const license = meta?.LicenseShortName?.value;
 	const licenseUrl = meta?.LicenseUrl?.value;
 	// Never insert the HTML from Commons into the document.
-	const author = meta?.Artist?.value?.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim();
+	const plain = (value?: string) => value?.replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&')
+		.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim() ?? '';
+	const title = plain(meta?.ObjectName?.value);
+	const artist = plain(meta?.Artist?.value);
+	const credit = plain(meta?.Credit?.value);
+	const custom = plain(meta?.Attribution?.value);
+	// CommonsMetadata specifies that custom attribution replaces Artist + Credit.
+	if (String(meta?.Restrictions?.value ?? '').trim() || (meta?.Attribution?.value && !custom)) return null;
+	if (!custom && (!artist || /^(unknown|未知|不详)$/i.test(artist))) return null;
+	const author = custom || [artist, credit !== artist ? credit : ''].filter(Boolean).join(' · ');
 	if (!url?.startsWith('https://upload.wikimedia.org/wikipedia/commons/') ||
 		!source?.startsWith('https://commons.wikimedia.org/wiki/File:') ||
-		!license || !licenseUrl || !author || author.length > 180 || /^(unknown|未知|不详)$/i.test(author)) return null;
+		!license || !licenseUrl || !author || title.length > 300 || author.length > 500 || /^(unknown|未知|不详)$/i.test(author)) return null;
 	const match = /^CC (BY(?:-SA)?) ([234]\.0|2\.5)$/.exec(license);
 	if (!match || licenseUrl !== 'https://creativecommons.org/licenses/' + match[1].toLowerCase() + '/' + match[2] + '/') return null;
-	return { url, source, license, licenseUrl, author };
+	return { url, source, license, licenseUrl, author, title };
 }
 
 export async function illustration(name: string, signal: AbortSignal) {
 	if (!name || /[|#]/.test(name)) return null;
 	const data = await request({ titles: 'File:' + name, prop: 'imageinfo', iiprop: 'url|extmetadata',
-		iiurlwidth: '640', iiextmetadatafilter: 'Artist|LicenseShortName|LicenseUrl' }, signal, 'commons');
+		iiurlwidth: '640', iiextmetadatafilter: 'Artist|ObjectName|Credit|Attribution|Restrictions|LicenseShortName|LicenseUrl' }, signal, 'commons');
 	return licensedImage(data.query?.pages?.[0]?.imageinfo?.[0]);
 }
 

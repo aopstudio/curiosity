@@ -695,6 +695,13 @@
 				删除后无法恢复。
 			</p>
 		</section>
+		<section class="settings-section" id="copyright">
+			<h2 class="settings-title">内容来源与版权声明</h2>
+			<p class="settings-desc">Curiosity 是独立开发的阅读应用，未经维基媒体基金会背书。以下许可适用于相应的第三方内容。</p>
+			<p class="settings-desc">百科文字来自维基百科贡献者，除另有注明外，按 <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hans" target="_blank" rel="noreferrer">CC BY-SA 4.0（署名 · 相同方式共享）</a> 提供。摘要和搜索片段经过节选、纯文本转换及重新排版。可通过各词条的原文链接查看编辑历史和其他署名要求。</p>
+			<p class="settings-desc">实体描述和关系等结构化数据来自 <a href="https://www.wikidata.org/wiki/Wikidata:Copyright" target="_blank" rel="noreferrer">Wikidata</a>，按 <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noreferrer">CC0</a> 提供。</p>
+			<p class="settings-desc">词条配图来自维基共享资源。每张图片的署名和许可单独列在图下，点击图片来源可查看文件说明和使用条件。</p>
+		</section>
 	</main>
 
 	<aside class="rail" aria-label="设置说明">

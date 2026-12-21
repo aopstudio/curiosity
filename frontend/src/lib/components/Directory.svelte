@@ -1,4 +1,5 @@
 <script lang="ts">
+	import WikiNotice from '$lib/components/WikiNotice.svelte';
 	import JourneyReport from './JourneyReport.svelte';
 	import Resume from './Resume.svelte';
 	import { pathTo } from '$lib/reading';
@@ -218,7 +219,7 @@
 				<input type="search" class="input" aria-label="搜索我的收藏" placeholder="搜索收藏中的标题、分类或摘要" bind:value={filter} />
 				<label><input type="checkbox" class="check" bind:checked={likedOnly} /> 只看特别喜欢</label>
 			</div>
-			<p class="small muted" role="status">找到 {filtered.length} 篇 · 摘要节选自维基百科贡献者的作品，已转为纯文本。<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></p>{/if}
+			<p class="small muted" role="status">找到 {filtered.length} 篇 · <WikiNotice /></p>{/if}
 		{#each filtered as item (item.pageid)}
 			<article>
 				<h2><a href={'/article/' + item.pageid} onclick={e => trail.link(e, item.pageid, 'directory')}>{item.favorite ? '★ ' : ''}{item.title}</a></h2>
@@ -249,6 +250,7 @@
 		{/if}
 	{:else if !error && reason}
 		<div class="actions"><h2>{reason}</h2>{#if !query}<button class="text-link" onclick={load}>换一批 ↻</button>{/if}</div>
+		{#if hits.some(hit => hit.snippet)}<p><WikiNotice kind="搜索结果" /></p>{/if}
 		{#each hits as hit}
 			<article>
 				<h2><a href={'/article/' + hit.pageid} onclick={e => trail.link(e, hit.pageid, query ? 'search' : 'random')}>{hit.title}</a></h2>

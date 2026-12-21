@@ -1,4 +1,5 @@
 <script lang="ts">
+	import WikiNotice from '$lib/components/WikiNotice.svelte';
 	import JourneyReport from '$lib/components/JourneyReport.svelte';
 	import { onMount } from 'svelte';
 	import { api, ApiError } from '$lib/api';
@@ -216,7 +217,7 @@
 				<article data-kind={pick.kind}>
 					<div class="kicker"><span>{String(i+1).padStart(2,'0')}</span>{labels[pick.kind]}</div>
 					<h2><a href={'/article/' + pick.pageid} onclick={e=>trail.link(e,pick.pageid,'daily')}>{pick.title} →</a></h2>
-					{#if pick.summary}<p>{pick.summary}</p>{/if}
+					{#if pick.summary}<p>{pick.summary}</p><WikiNotice />{/if}
 					<p class="small muted">{why(pick)} · <a href={'https://zh.wikipedia.org/?curid=' + pick.pageid} target="_blank" rel="noreferrer">维基百科原文 ↗</a></p>
 					<div class="feedback">
 						<button disabled={busy} onclick={() => change(i,'like')}>☆ 喜欢并收藏</button>
@@ -230,7 +231,6 @@
 					</div>
 				</article>
 			{/each}
-			<p class="small muted">摘要节选自维基百科贡献者，转为纯文本 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></p>
 			<a class="text-link" href="/settings#preferences">调整推荐比例与保存设置 →</a>
 		{/if}
 		{#if session.prefs?.history_enabled && session.prefs.weekly_digest}<JourneyReport compact />{/if}

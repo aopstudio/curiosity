@@ -116,7 +116,16 @@ function handle(s:Reader,path:string,options:RequestInit) {
 		case 'POST /api/auth/guest': return {user,token:null};
 		case 'GET /api/auth/me': return user;
 		case 'DELETE /api/auth/me': reset(); Object.assign(s,fresh()); return {};
-		case 'GET /api/auth/export': return s;
+		case 'GET /api/auth/export': return {
+			...s,
+			content_sources: {
+				summary: '维基百科贡献者 · 导言节选，已转为纯文本 · CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/',
+				description: 'Wikidata · CC0 https://creativecommons.org/publicdomain/zero/1.0/'
+			},
+			saved: s.saved.map(item => ({ ...item, source_url: item.revision
+				? 'https://zh.wikipedia.org/w/index.php?oldid=' + item.revision
+				: 'https://zh.wikipedia.org/?curid=' + item.pageid }))
+		};
 		case 'GET /api/taxonomy': return {domains,category_labels:labels,entity_types:{},relation_sources:{},kinds:{},total_articles:0};
 		case 'GET /api/preferences': return prefs;
 		case 'PATCH /api/preferences':
