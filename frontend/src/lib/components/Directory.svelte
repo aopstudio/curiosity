@@ -17,7 +17,7 @@
 	import { toast } from '$lib/toast.svelte';
 	import { categoryEvidence, pageNames, search, random, preview, describe, illustration, type Illustration, type Entry, type Saved, type Hit } from '$lib/wiki';
 
-	const path = page.url.pathname;
+	const path = page.url.pathname || '/';
 	const library = path === '/journey';
 	const exploring = path === '/explore';
 	const origin = exploring && !page.url.searchParams.has('new') ? (trail.restoring ? trail.explored : trail.current) : undefined;

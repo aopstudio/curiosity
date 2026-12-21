@@ -44,7 +44,7 @@
 	});
 
 	function mobileActive(href: string): boolean {
-		const path = page.url.pathname;
+		const path = page.url.pathname || '/';
 		if (href === '/') return path === '/' || path.startsWith('/article');
 		return path === href || path.startsWith(href + '/');
 	}
