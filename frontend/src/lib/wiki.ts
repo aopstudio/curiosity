@@ -93,21 +93,32 @@ export function choose<T>(items: T[], weight: (item: T) => number): T | undefine
 }
 
 export type Edge = { id: string; pageid?: number; relation: string; title: string; group?: string };
+export function directEdges(edges: Edge[]) {
+	return edges.filter(edge => !edge.group && edge.pageid && edge.id !== 'Q5').slice(0, 6);
+}
+
 export async function graph(qid: string, signal: AbortSignal): Promise<Edge[]> {
-	const properties = { P31: '属于', P279: '上位概念', P106: '职业', P101: '研究领域', P361: '所属整体', P50: '作者', P170: '创作者',
-		P178: '开发者', P19: '出生地', P136: '体裁', P131: '所在行政区', P400: '运行平台', P17: '国家', P2579: '研究该主题的学科', P737: '受到影响', P527: '组成部分' };
+	const properties = {
+		P800: '代表作或成果', P50: '作者', P170: '创作者', P57: '导演', P86: '作曲者',
+		P144: '基于', P61: '发现者或发明者', P178: '开发者', P737: '受其影响', P184: '博士导师',
+		P185: '指导的博士生', P166: '所获奖项', P101: '研究领域', P361: '所属整体',
+		P527: '组成部分', P136: '体裁', P400: '运行平台', P2579: '研究该主题的学科',
+		P31: '属于', P279: '上位概念', P106: '职业'
+	};
 	const result = await request({ action: 'wbgetentities', ids: qid, props: 'claims' }, signal, true);
 	const claims = result.entities?.[qid]?.claims;
 	const edges = new Map<string, string>();
 	for (const [key, relation] of Object.entries(properties)) {
-		for (const claim of claims?.[key] ?? []) {
+		let remaining = key === 'P800' || key === 'P101' ? 3 : 1;
+		const candidates = [...(claims?.[key] ?? [])].sort((a, b) =>
+			Number(b.rank === 'preferred') - Number(a.rank === 'preferred'));
+		for (const claim of candidates) {
 			const id = claim.mainsnak.datavalue?.value?.id;
-			if (id && claim.rank !== 'deprecated' && /^Q\d+$/.test(id) && !edges.has(id)) {
+			if (id && id !== qid && claim.rank !== 'deprecated' && /^Q\d+$/.test(id) && !edges.has(id)) {
 				edges.set(id, relation);
-				if (key !== 'P101' || edges.size >= 6 || [...edges.values()].filter(v => v === relation).length >= 3) break;
+				if (--remaining === 0) break;
 			}
 		}
-		if (edges.size === 6) break;
 	}
 	if (!edges.size) return [];
 	const labels = await request({ action: 'wbgetentities', ids: [...edges.keys()].join('|'),
@@ -126,7 +137,7 @@ export async function graph(qid: string, signal: AbortSignal): Promise<Edge[]> {
 		const site = labels.entities?.[id]?.sitelinks?.zhwiki?.title;
 		const page = site && pages.find(p => p.title === site && p.pageprops?.wikibase_item === id &&
 			!p.redirect && !('disambiguation' in p.pageprops) && !p.ns && p.pageid > 0);
-		return { id, pageid: page ? page.pageid : undefined, relation, group: key, title: l?.['zh-hans']?.value ?? l?.zh?.value ?? l?.en?.value ?? id };
+		return { id, pageid: page ? page.pageid : undefined, relation, group: key, title: l?.['zh-hans']?.value ?? l?.zh?.value ?? site ?? l?.en?.value ?? id };
 	});
 }
 

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { trail } from '$lib/trail.svelte';
 	import { onMount } from 'svelte';
-	import { graph, peers, type Peer, type Edge } from '$lib/wiki';
+	import { directEdges, graph, peers, type Peer, type Edge } from '$lib/wiki';
 	let { qid, title, pageid, categories, links }: { pageid: number; categories: string[]; links: string[]; qid: string; title: string } = $props();
 	let similar = $state<Peer[]>([]);
 	let pending = $state(false);
@@ -14,10 +14,7 @@
 		try {
 			const signal = controller.signal;
 			const direct = qid ? graph(qid, signal) : Promise.resolve([]);
-			void direct.then(result => {
-				edges = result;
-				status = result.length || !qid ? '' : '暂无可展示的直接关系。';
-			}, () => { status = '暂时无法获取 Wikidata 直接关系。'; });
+			void direct.then(result => { edges = directEdges(result); }, () => { edges = []; });
 			similar = await peers(qid, direct, signal, { pageid, categories, links });
 			start = 0;
 		} catch {
@@ -27,7 +24,6 @@
 		}
 	}
 	let edges = $state<Edge[]>([]);
-	let status = $state('正在获取 Wikidata 关系…');
 	onMount(() => {
 		void findPeers();
 		return () => controller.abort();
@@ -35,8 +31,6 @@
 </script>
 
 <section aria-label="Wikidata 关系图">
-	{#if status}<p class="small muted">{status}</p>
-	{/if}
 	{#if pending || failed || similar.length || edges.length}
 		<div class="peers">
 			<header><strong>同类探索</strong>
@@ -66,14 +60,14 @@
 			<a class="root" href={'https://www.wikidata.org/wiki/' + qid} target="_blank" rel="noreferrer">{title}</a>
 			<div>
 				{#each edges as edge}
-					<a class="node" href={edge.pageid ? '/article/' + edge.pageid : '/search?q=' + encodeURIComponent(edge.title)}
+					<a class="node" href={'/article/' + edge.pageid}
 						onclick={e => { if (edge.pageid) trail.link(e, edge.pageid, 'related', pageid); }}>
-						<small>{edge.relation}</small>{edge.title} {edge.pageid ? '→' : '· 搜索'}
+						<small>{edge.relation}</small>{edge.title} →
 					</a>
 				{/each}
 			</div>
 		</div>
-		<p class="small muted">Wikidata · CC0 · 只显示部分声明。无法确认中文词条的节点将进入搜索。</p>
+		<p class="small muted">Wikidata · CC0 · 仅展示部分有中文词条的关系。</p>
 	{/if}
 </section>
 
