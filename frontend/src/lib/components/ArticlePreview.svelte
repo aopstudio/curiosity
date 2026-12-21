@@ -1,0 +1,56 @@
+<script lang="ts">
+	import type { Entry, Illustration, Saved } from '$lib/wiki';
+	let { entry, onRead, image, current, busy, legacy, change }: {
+		entry: Entry;
+		onRead: () => void;
+		image: Illustration | null;
+		current?: Saved;
+		busy: boolean;
+		legacy: boolean;
+		change: (item: Entry, action: 'save' | 'favorite' | 'remove') => Promise<void>;
+	} = $props();
+</script>
+
+<article>
+	{#if image}
+		<figure>
+			<img src={image.url} alt={entry.title + '的百科配图'} referrerpolicy="no-referrer"
+				onerror={e => { if (e.currentTarget.parentElement) e.currentTarget.parentElement.hidden = true; }} />
+			<figcaption>
+				<a href={image.source} target="_blank" rel="noreferrer">图片来源 ↗</a> · {image.author} ·
+				<a href={image.licenseUrl} target="_blank" rel="noreferrer">{image.license}</a>
+			</figcaption>
+		</figure>
+	{/if}
+	<h2>{entry.title}</h2>
+	{#if entry.qid}<a class="text-link" href={'https://www.wikidata.org/wiki/' + entry.qid} target="_blank" rel="noreferrer">{entry.description ? entry.description + ' · ' : ''}Wikidata {entry.qid} ↗</a>{/if}
+	<p class="summary">{entry.summary || '此页面没有可用导言，请前往维基百科查看。'}</p>
+	<div class="actions">
+		<a class="btn btn--primary" onclick={onRead} href={'https://zh.wikipedia.org/?curid=' + entry.pageid} target="_blank" rel="noreferrer">在维基百科阅读全文 ↗</a>
+		{#if entry.summary && !legacy}
+			<button class="btn btn--ghost" disabled={busy} onclick={() => change(entry, current ? 'remove' : 'save')}>{current ? '移出目录' : '加入目录'}</button>
+			<button disabled={busy} onclick={() => change(entry, 'favorite')}>{current?.favorite ? '★ 取消特别喜欢' : '☆ 特别喜欢'}</button>
+			{#if current && entry.revision !== current.revision}<button disabled={busy} onclick={() => change(entry, 'save')}>更新摘要</button>{/if}
+		{/if}
+	</div>
+	<p class="small muted">维基百科贡献者 · 导言节选，转为纯文本 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
+		{#if entry.revision}<a href={'https://zh.wikipedia.org/w/index.php?oldid=' + entry.revision} target="_blank" rel="noreferrer">来源版本</a>{/if}
+		{#if entry.description} · 描述来自 Wikidata（CC0）{/if}</p>
+</article>
+
+<style>
+	figure { float: right; width: min(38%,270px); margin: 0 0 12px 22px; }
+	img { max-height: 230px; object-fit: contain; margin: auto; border-radius: 10px; }
+	figcaption { font-size: 12px; color: var(--secondary); margin-top: 6px; }
+	figcaption a, .small a { text-decoration: underline; text-underline-offset: 3px; }
+	@media (max-width: 580px) {
+		figure { float: none; width: 100%; margin: 0 0 14px; }
+		img { max-height: 180px; }
+	}
+	h2 { font-weight: 800; font-size: clamp(24px, 3vw, 34px); line-height: 1.45; }
+	article { background: var(--card); border: 2px solid var(--border); border-radius: 20px; padding: clamp(16px,3vw,26px); margin: 16px 0; }
+	p { margin: 12px 0; color: var(--secondary); }
+	.summary { white-space: pre-line; color: var(--ink); line-height: 2; font-size: 18px; }
+	.actions { clear: both; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; margin-top: 16px; font-weight: 650; font-size: 14px; }
+	a:hover, button:not(.btn):hover { text-decoration: underline; }
+</style>

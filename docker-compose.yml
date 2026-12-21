@@ -1,0 +1,24 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: sqlite:////data/curiosity.db
+      SECRET_KEY: ${SECRET_KEY:-please-change-this-secret-in-production}
+      APP_TIMEZONE: Asia/Shanghai
+      WIKIPEDIA_ENABLED: "${WIKIPEDIA_ENABLED:-true}"
+      LLM_ENABLED: "${LLM_ENABLED:-false}"
+      LLM_BASE_URL: "${LLM_BASE_URL:-}"
+      LLM_MODEL: "${LLM_MODEL:-}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      SEED_ON_STARTUP: "false"
+      WIKIPEDIA_USER_AGENT: ${WIKIPEDIA_USER_AGENT:-CuriosityLearn/1.1 (local development)}
+    volumes:
+      - curiosity-data:/data
+    restart: unless-stopped
+
+volumes:
+  curiosity-data:

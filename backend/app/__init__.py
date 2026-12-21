@@ -1,0 +1,1 @@
+"""Curiosity backend application package."""
