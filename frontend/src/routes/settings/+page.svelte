@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { deviceOnly } from "$lib/api";
 	import InterestSources from '$lib/components/InterestSources.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -290,7 +291,7 @@
 		try {
 			const prefs = await session.savePreferences({retain_daily: !session.prefs?.retain_daily});
 			session.resetDaily();
-			toast.show(prefs.retain_daily ? '下次打开推荐时同步当天顺序' : '已删除服务器上的今日推荐顺序');
+			toast.show(prefs.retain_daily ? '下次打开推荐时保留当天顺序' : '已删除今日推荐顺序');
 		} catch (err) { toast.show(err instanceof Error ? err.message : '设置未保存'); }
 		finally { dataBusy = false; }
 	}
@@ -309,7 +310,7 @@
 	}
 
 	async function clearActivity() {
-		if (dataBusy || !confirm('清除当前账户全部探索历史和本次路径？收藏和偏好会保留。')) return;
+		if (dataBusy || !confirm('清除全部探索历史和本次路径？收藏和偏好会保留。')) return;
 		dataBusy = true;
 		try {
 			const result = await api.del<{removed: number; history_version: number}>('/api/activity');
@@ -339,12 +340,12 @@
 
 	async function deleteAccount() {
 		if (dataBusy) return;
-		if (!confirm('这会删除你的账户、收藏、浏览记录与兴趣画像，且无法恢复。确定继续吗？')) return;
+		if (!confirm('这会删除全部收藏、浏览记录与兴趣画像，且无法恢复。确定继续吗？')) return;
 		dataBusy = true;
 		try {
 			await api.del('/api/auth/me');
 			await session.logout();
-			toast.show('账户与数据已删除');
+			toast.show('数据已删除');
 			await goto('/');
 		} catch (err) {
 			toast.show(err instanceof Error ? err.message : '删除失败');
@@ -361,7 +362,7 @@
 	<main class="main-col">
 		<header class="page-head">
 			<div class="date-line">设置 · Settings</div>
-			<h1 class="page-title">偏好与账户</h1>
+			<h1 class="page-title">{deviceOnly ? '偏好与本机数据' : '偏好与账户'}</h1>
 			<p class="page-lead">
 				Curiosity 的兴趣画像是可解释、可修改的。你可以看到系统如何理解你，也可以随时把它调回自己更喜欢的样子。
 			</p>
@@ -505,18 +506,18 @@
 			</div>
 			<div class="toggle-row">
 				<div>
-					<div class="toggle-row__label">跨设备同步今日推荐</div>
-					<div class="toggle-row__hint">默认仅当前标签页暂存当日顺序。开启后本站为账户保留当天推荐的页面编号、顺序与来源代码，次日失效。关闭会删除服务器副本。主动选择的喜欢、减少与隐藏会作为个人偏好保留。</div>
+					<div class="toggle-row__label">{deviceOnly ? '保留今日推荐顺序' : '跨设备同步今日推荐'}</div>
+					<div class="toggle-row__hint">{#if deviceOnly}开启后在本机保留当天的推荐编号和顺序，次日失效。{:else}默认仅当前标签页暂存当日顺序。开启后本站为账户保留当天推荐的页面编号、顺序与来源代码，次日失效。关闭会删除服务器副本。主动选择的喜欢、减少与隐藏会作为个人偏好保留。{/if}</div>
 				</div>
 				<button class={['switch', { 'is-on': session.prefs?.retain_daily }]} role="switch"
-					aria-label="跨设备同步今日推荐" aria-checked={!!session.prefs?.retain_daily}
+					aria-label={deviceOnly ? '保留今日推荐顺序' : '跨设备同步今日推荐'} aria-checked={!!session.prefs?.retain_daily}
 					disabled={dataBusy} onclick={toggleSync}></button>
 			</div>
 		</section>
 
 		<section class="settings-section" id="appearance">
 			<h2 class="settings-title">外观</h2>
-			<p class="settings-desc">纸张、墨色与衬线字体的阅读空间。选择会立即生效，并保存到你的账户。</p>
+			<p class="settings-desc">纸张、墨色与衬线字体的阅读空间。选择会立即生效，并自动保存。</p>
 			<div class="theme-options">
 				{#each themes as opt}
 					<button
@@ -582,6 +583,7 @@
 			</div>
 		</section>
 
+		{#if !deviceOnly}
 		<section class="settings-section" id="account">
 			<h2 class="settings-title">账户</h2>
 			{#if session.user}
@@ -658,10 +660,11 @@
 			{/if}
 		</section>
 
+		{/if}
 		<section class="settings-section" id="data">
 			<h2 class="settings-title">数据与隐私</h2>
 			<p class="settings-desc">
-				浏览器直接访问维基百科、Wikidata 与维基共享资源，获取词条、图片和推荐。它们能看到相关页面编号或关键词。本站可导出账户数据，包含暂时停用的历史。
+				设备直接访问维基百科、Wikidata 与维基共享资源，获取词条、图片和推荐。它们能看到相关页面编号或关键词。{deviceOnly ? '数据只存在本机，卸载或清理应用数据可能导致丢失。' : '本站可导出账户数据，包含暂时停用的历史。'}
 			</p>
 			<div class="toggle-row">
 				<div>
@@ -681,15 +684,15 @@
 					<Icon name="download" size={15} /> 导出我的数据
 				</button>
 				<button class="btn btn--ghost" onclick={clearActivity} disabled={dataBusy}>清除探索历史</button>
-				<button class="btn btn--ghost" onclick={clearHistory} disabled={dataBusy}>清除旧版浏览历史</button>
+				{#if !deviceOnly}<button class="btn btn--ghost" onclick={clearHistory} disabled={dataBusy}>清除旧版浏览历史</button>{/if}
 			</div>
 			<div class="danger-zone">
 				<button class="btn btn--danger" onclick={deleteAccount} disabled={dataBusy}>
-					<Icon name="trash" size={15} /> 删除账户与全部数据
+					<Icon name="trash" size={15} /> {deviceOnly ? '删除本机全部数据' : '删除账户与全部数据'}
 				</button>
 			</div>
 			<p class="small muted" style="margin-top:14px">
-				删除账户不可恢复。清除旧版历史不会移除目录里的收藏。
+				删除后无法恢复。
 			</p>
 		</section>
 	</main>
@@ -704,7 +707,7 @@
 		<section class="rail-block">
 			<div class="rail-title"><span>你的数据</span></div>
 			<p class="rail-note">
-				浏览历史与兴趣画像可查看、可导出、可删除。浏览记录只保存在本地部署的数据库中。
+				浏览历史与兴趣画像可查看、可导出、可删除。{deviceOnly ? '不需要登录，也不会同步到其他设备。' : '浏览记录保存在本站数据库中。'}
 			</p>
 			<div class="form-actions" style="margin-top:14px">
 				<a class="btn btn--ghost btn--sm" href="/journey">查看我的旅程</a>

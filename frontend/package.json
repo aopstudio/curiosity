@@ -9,9 +9,14 @@
     "preview": "vite preview --port 4173",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "test:browser": "node tests/browser/run.mjs"
+    "test:browser": "node tests/browser/run.mjs",
+    "dev:mobile": "VITE_DEVICE_ONLY=true vite dev --port 5174",
+    "build:mobile": "VITE_DEVICE_ONLY=true vite build && node -e \"require('fs').rmSync('mobile-build/plates',{recursive:true,force:true})\"",
+    "mobile:ios": "npm run build:mobile && (test -d ios || cap add ios) && cap sync ios",
+    "mobile:android": "npm run build:mobile && (test -d android || cap add android) && cap sync android"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.1",
     "@sveltejs/adapter-static": "^3.0.11",
     "@sveltejs/kit": "2.70.4",
     "@sveltejs/vite-plugin-svelte": "^6.2.4",
@@ -25,6 +30,9 @@
     "vite": "^7.3.8"
   },
   "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/ios": "^8.7.1",
     "@fontsource-variable/newsreader": "^5.3.1",
     "@fontsource-variable/noto-sans-sc": "^5.3.2",
     "@fontsource-variable/noto-serif-sc": "^5.3.2",

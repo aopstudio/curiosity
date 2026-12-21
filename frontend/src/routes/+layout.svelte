@@ -6,7 +6,7 @@
 	beforeNavigate(({ type }) => { trail.restoring = type === 'popstate'; });
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { TOKEN_KEY, getToken } from '$lib/api';
+	import { deviceOnly, TOKEN_KEY, getToken } from '$lib/api';
 	import { session } from '$lib/session.svelte';
 	import { toast } from '$lib/toast.svelte';
 	import Icon from '$lib/components/Icon.svelte';
@@ -26,7 +26,7 @@
 
 	onMount(() => {
 		void session.bootstrap();
-		if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+		if (!deviceOnly && import.meta.env.PROD && 'serviceWorker' in navigator) {
 			navigator.serviceWorker.register('/sw.js').catch(() => {
 				/* installable PWA is a progressive enhancement */
 			});
@@ -73,7 +73,7 @@
 <svelte:window
 	onstorage={e => {
 		if (e.storageArea !== localStorage) return;
-		if (!e.key || (e.key === TOKEN_KEY && e.newValue !== getToken())) {
+		if (!e.key || (!deviceOnly && e.key === TOKEN_KEY && e.newValue !== getToken())) {
 			session.ready = false;
 			trail.clear();
 			clearDaily();

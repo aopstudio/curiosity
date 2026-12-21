@@ -1,4 +1,5 @@
 <script lang="ts">
+	import JourneyReport from '$lib/components/JourneyReport.svelte';
 	import { onMount } from 'svelte';
 	import { api, ApiError } from '$lib/api';
 	import { session } from '$lib/session.svelte';
@@ -189,7 +190,7 @@
 			{#if ctx && !loading && !error}
 				<p class="page-lead">
 					{#if ctx.profile.cold_start}先随意读读，或<a class="text-link" href="/settings#profile">选几个兴趣</a>。{/if}
-					{#if ctx.retain_daily}今天的顺序已在账户中同步。{:else}今天的顺序只在当前标签页内保留。{/if}
+					{#if ctx.retain_daily}已保留今天的推荐顺序。{:else}今天的顺序只在当前标签页内保留。{/if}
 				</p>
 			{/if}
 		</header>
@@ -232,6 +233,7 @@
 			<p class="small muted">摘要节选自维基百科贡献者，转为纯文本 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></p>
 			<a class="text-link" href="/settings#preferences">调整推荐比例与同步设置 →</a>
 		{/if}
+		{#if session.prefs?.history_enabled && session.prefs.weekly_digest}<JourneyReport compact />{/if}
 	</main>
 	<aside class="rail" aria-label="推荐说明">
 		<section class="rail-block">

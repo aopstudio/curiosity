@@ -44,7 +44,13 @@ def record_event(
         if db.get(Article, payload.item_id) is None:
             raise HTTPException(status_code=404, detail="词条不存在")
     now = utcnow()
-    meta = payload.metadata or {}
+    # Legacy clients used to send raw search text. Retain only recognized
+    # preference IDs and numeric progress, never arbitrary client metadata.
+    from ..services.domains import DOMAIN_IDS
+    meta = {k: v for k, v in payload.metadata.items() if k in ("seconds", "completed", "progress")
+            and isinstance(v, (bool, int, float))}
+    if isinstance(payload.metadata.get("domains"), list):
+        meta["domains"] = [key for key in DOMAIN_IDS if key in payload.metadata["domains"]]
     item_id = payload.item_id
 
     if event_type == "open":

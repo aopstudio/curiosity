@@ -19,6 +19,7 @@
 !/backend/app/**/*.py
 
 /frontend/*
+!/frontend/capacitor.config.ts
 !/frontend/package.json
 !/frontend/package-lock.json
 !/frontend/svelte.config.js

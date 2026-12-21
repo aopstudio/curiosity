@@ -2,7 +2,7 @@
 	import { trail } from '$lib/trail.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError } from '$lib/api';
+	import { deviceOnly, api, ApiError } from '$lib/api';
 	import { random } from '$lib/wiki';
 	import { session } from '$lib/session.svelte';
 	import { toast } from '$lib/toast.svelte';
@@ -105,7 +105,7 @@
 		<span>
 			{session.user?.display_name ?? '漫游者'}
 			<br />
-			<span class="small subtle">{session.user?.is_guest ? '访客账户' : session.user?.email ?? '已登录'}</span>
+			<span class="small subtle">{deviceOnly ? '仅保存在本机' : session.user?.is_guest ? '访客账户' : session.user?.email ?? '已登录'}</span>
 		</span>
 	</a>
 </div>

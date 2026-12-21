@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import func, select
@@ -14,6 +15,8 @@ from sqlalchemy.orm import Session
 from .api import activity, topics, directory, articles, auth, events, journey, recommendations, search, settings as settings_api
 from .config import settings
 from .database import SessionLocal, engine, get_db, init_db
+from .http_policy import RequestPolicy, validation_error
+from .services.daily import expire_batches
 from .models import Article, Relation
 from .services.seed import seed_database
 
@@ -21,6 +24,9 @@ from .services.seed import seed_database
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    with SessionLocal() as db:
+        expire_batches(db)
+        db.commit()
     if settings.seed_on_startup:
         with SessionLocal() as db:
             seed_database(db)
@@ -34,12 +40,14 @@ def create_app() -> FastAPI:
         version="1.0.0",
         lifespan=lifespan,
     )
+    app.add_exception_handler(RequestValidationError, validation_error)
+    app.add_middleware(RequestPolicy)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
     )
     for module in (activity, topics, directory, auth, articles, events, recommendations, journey, settings_api, search):
         app.include_router(module.router)
@@ -80,6 +88,8 @@ def create_app() -> FastAPI:
                 raise HTTPException(status_code=404, detail="Not found")
             if candidate.is_file():
                 return FileResponse(candidate)
+            if full_path.startswith(("_app/", "icons/")) or full_path in {"sw.js", "manifest.webmanifest"}:
+                raise HTTPException(status_code=404, detail="Asset not found")
         return FileResponse(index_file)
 
     return app

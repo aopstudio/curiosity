@@ -1,4 +1,5 @@
 <script lang="ts">
+	import JourneyReport from './JourneyReport.svelte';
 	import Resume from './Resume.svelte';
 	import { pathTo } from '$lib/reading';
 	import type { Visit } from '$lib/types';
@@ -31,6 +32,12 @@
 		path === '/search' ? '搜索维基百科' : path === '/explore' ? '探索新主题' : '今天想了解什么？';
 	let input = $state(query);
 	let saved = $state<Saved[]>([]);
+	let filter = $state('');
+	let likedOnly = $state(false);
+	let online = $state(false);
+	const filtered = $derived(saved.filter(item => (!likedOnly || item.favorite) &&
+		[item.title, item.summary, item.description, item.qid, item.category].some(value =>
+			value?.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()))));
 	let hits = $state<Hit[]>([]);
 	let entry = $state<Entry | null>(null);
 	let categories = $state<string[]>([]);
@@ -95,6 +102,7 @@
 		try {
 			const enabled = await reloadDirectory(signal);
 			signal.throwIfAborted();
+			online = enabled;
 			if (library) return;
 			if (!enabled) throw new Error('当前站点已关闭联网检索。');
 			if (home && !entry && !previous.length && session.prefs?.history_enabled)
@@ -200,19 +208,32 @@
 	{#if loading}
 		<div class="loading-block" role="status">{library ? '正在打开目录…' : '正在查询…'}</div>
 	{:else if library}
-		{#if saved.length}<p class="small muted">摘要节选自维基百科贡献者的作品，已转为纯文本。<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></p>{/if}
-		{#each saved as item}
+		{#if session.prefs?.history_enabled && !error}
+			{#key saved}<JourneyReport {saved} {online} />{/key}
+		{:else if !error}
+			<p class="small muted">探索历史已关闭。<a class="text-link" href="/settings#data">管理历史与隐私</a> · <a class="text-link" href="/settings#profile">查看兴趣偏好</a></p>
+		{/if}
+		{#if saved.length}
+			<div class="shelf">
+				<input type="search" class="input" aria-label="搜索我的收藏" placeholder="搜索收藏中的标题、分类或摘要" bind:value={filter} />
+				<label><input type="checkbox" class="check" bind:checked={likedOnly} /> 只看特别喜欢</label>
+			</div>
+			<p class="small muted" role="status">找到 {filtered.length} 篇 · 摘要节选自维基百科贡献者的作品，已转为纯文本。<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></p>{/if}
+		{#each filtered as item (item.pageid)}
 			<article>
 				<h2><a href={'/article/' + item.pageid} onclick={e => trail.link(e, item.pageid, 'directory')}>{item.favorite ? '★ ' : ''}{item.title}</a></h2>
 				<p>{item.summary}</p>
 				<div class="actions">
 					<a class="text-link" href={wiki(item.pageid)} target="_blank" rel="noreferrer">维基百科全文 ↗</a>
+					{#if item.revision}<a class="text-link" href={'https://zh.wikipedia.org/w/index.php?oldid=' + item.revision} target="_blank" rel="noreferrer">收藏版本</a>{/if}
 					<button disabled={busy} onclick={() => change(item, 'favorite')}>{item.favorite ? '取消特别喜欢' : '特别喜欢'}</button>
 					<button disabled={busy} onclick={() => change(item, 'remove')}>移除</button>
 				</div>
 			</article>
 		{:else}
-			{#if !error && !legacy}<p>还没有收藏。打开词条摘要，点击「加入目录」就能留在这里。</p><a class="btn btn--primary" href="/search">去搜索</a>{/if}
+			{#if saved.length}
+				<p>没有符合条件的收藏。<button class="text-link" onclick={() => { filter = ''; likedOnly = false; }}>清除筛选</button></p>
+			{:else if !error && !legacy}<p>还没有收藏。打开词条摘要，点击「加入目录」就能留在这里。</p><a class="btn btn--primary" href="/search">去搜索</a>{/if}
 		{/each}
 	{:else if entry}
 		{#if steps.length}<TrailNav {steps} {exploring} />{/if}
@@ -243,6 +264,9 @@
 </div>
 
 <style>
+	.shelf { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; }
+	.shelf input[type="search"] { flex: 1 1 260px; min-width: 0; }
+	.shelf label { display: inline-flex; gap: 8px; align-items: center; font-size:14px; }
 	.index-page { max-width: 920px; margin: auto; padding: clamp(18px,4vw,52px) clamp(16px,4vw,48px) 120px; overflow-wrap: anywhere; }
 	h1 { font-size: clamp(21px,3vw,28px); font-weight: 850; }
 	h2 { font-weight: 800; font-size: 20px; line-height: 1.45; }

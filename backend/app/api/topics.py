@@ -1,21 +1,19 @@
 """Opt-in suggestions only. Never store prompts, outputs or generated links."""
 import json
-import time
-from collections import deque
-from threading import Lock
-from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from sqlalchemy.orm import Session
+
 from ..config import settings
+from ..database import get_db
+from ..services.limits import model_endpoint, reserve_model_call
 from ..deps import get_current_user
 from ..models import User
 
 router = APIRouter(prefix="/api/topics", tags=["directory"])
-_recent = deque()
-_lock = Lock()
 
 
 class Context(BaseModel):
@@ -25,20 +23,11 @@ class Context(BaseModel):
 
 
 @router.post("/suggest")
-async def suggest(article: Context, user: User = Depends(get_current_user)):
+async def suggest(article: Context, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     if not settings.llm_ready or not settings.wikipedia_enabled:
         raise HTTPException(503, "未启用 AI 联想")
-    endpoint = settings.llm_base_url.rstrip("/")
-    url = urlsplit(endpoint)
-    if url.scheme != "https" and not (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}):
-        raise HTTPException(503, "模型地址需要 HTTPS 或本机服务")
-    with _lock:
-        now = time.monotonic()
-        while _recent and now - _recent[0][0] >= 60:
-            _recent.popleft()
-        if len(_recent) >= 20 or sum(uid == user.id for _, uid in _recent) >= 4:
-            raise HTTPException(429, "请求较多，请稍后重试")
-        _recent.append((now, user.id))
+    endpoint = model_endpoint(settings.llm_base_url)
+    reserve_model_call(db, user.id)
     headers = {}
     if settings.llm_api_key:
         headers["Authorization"] = "Bearer " + settings.llm_api_key

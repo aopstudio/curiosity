@@ -252,3 +252,11 @@ class DirectoryBatch(Base):
     version: Mapped[str] = mapped_column(String(32))
     revision: Mapped[str] = mapped_column(String(32))
     items: Mapped[list] = mapped_column(JSON)
+
+
+class ModelUsage(Base):
+    """One counter per service day, shared by chat and embeddings."""
+    __tablename__ = "model_usage"
+
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    calls: Mapped[int] = mapped_column(Integer)

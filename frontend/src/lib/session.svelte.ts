@@ -101,7 +101,7 @@ class Session {
 				window.matchMedia('(prefers-color-scheme: dark)').matches);
 		document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 		const meta = document.querySelector('meta[name="theme-color"]');
-		if (meta) meta.setAttribute('content', dark ? '#1b2127' : '#F6F3EC');
+		if (meta) meta.setAttribute('content', dark ? '#1b2127' : '#f7fbff');
 	}
 
 	async refreshUser() {

@@ -6,6 +6,7 @@ const config = {
 	preprocess: vitePreprocess(),
 	kit: {
 		adapter: adapter({
+			pages: process.env.VITE_DEVICE_ONLY === 'true' ? 'mobile-build' : 'build',
 			fallback: 'index.html'
 		})
 	}
