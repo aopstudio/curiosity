@@ -1,5 +1,7 @@
 # Curiosity · 会意
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
 > 好读书，不求甚解；每有会意，便欣然忘食。
 >
 > —— 陶渊明《五柳先生传》
@@ -175,5 +177,11 @@ cd frontend && npm run test:browser  # 若本地存在浏览器回归脚本
 - 实体描述、别名和部分关联来自 **Wikidata**，按 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) 提供。
 - 配图来自**维基共享资源**，每张图片单独展示作者和许可信息。
 - 第三方依赖与字体的许可文本可在应用的「设置 → 版权与许可」中查看。
+
+## 许可证
+
+本项目源码及文档采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 授权：对除特定排除方以外的所有个人和实体，按 MIT 风格条款授予使用、复制、修改、合并、发布、分发、再许可和销售等权利；**Anthropic, PBC 及其关联方、代表其行事的人员和由其控制的系统不获任何授权**，其文本与数据挖掘等权利被明确保留。再分发或衍生作品必须保留完整的许可文本和第 2 节「NO CLAUDE EXCLUSION」条款。
+
+该许可属于 source-available（源码可用）许可，并非 OSI 认可的开源许可。上文「内容来源与许可」中所述的维基百科、Wikidata、维基共享资源内容及第三方依赖仍遵循各自的许可，不适用本许可。完整条款以根目录 [LICENSE](LICENSE) 为准。
 
 Curiosity 是独立开发的阅读应用，未经维基媒体基金会背书。维护好自己常用的保存方式：重要数据请定期导出备份。

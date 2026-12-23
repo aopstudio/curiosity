@@ -2,6 +2,7 @@
   "name": "curiosity-frontend",
   "private": true,
   "version": "1.0.3",
+  "license": "SEE LICENSE IN LICENSE",
   "androidVersionCode": 5,
   "type": "module",
   "scripts": {

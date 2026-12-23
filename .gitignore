@@ -1,6 +1,7 @@
 # Only application sources, required runtime assets and build/deployment configuration.
 /*
 !/.gitignore
+!/LICENSE
 !/.dockerignore
 !/.env.example
 !/Makefile
