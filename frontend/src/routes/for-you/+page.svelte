@@ -233,6 +233,9 @@
 			{/each}
 			<a class="text-link" href="/settings#preferences">调整推荐比例与保存设置 →</a>
 		{/if}
+		{#if ctx && session.prefs?.history_enabled && !loading && !error}
+			<BridgePicks daily profile={ctx.profile}/>
+		{/if}
 		{#if session.prefs?.history_enabled && session.prefs.weekly_digest}<JourneyReport compact />{/if}
 	</main>
 	<aside class="rail" aria-label="推荐说明">

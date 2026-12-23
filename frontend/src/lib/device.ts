@@ -86,7 +86,8 @@ function report(s:Reader, now:Date, timezone:string) {
 	const tags = new Map(s.saved.map(p=>[p.pageid,domain(p.category)]));
 	const edges = new Map<string,{pageid:number;from_pageid:number;count:number}>();
 	const recent = s.visits.filter(v=>v.event_type==='open');
-	for (const {pageid,from_pageid,timestamp} of recent) {
+	const evidence = new Map<number,string>();
+	for (const {pageid,from_pageid,timestamp,domain} of recent) {
 		if (from_pageid && from_pageid!==pageid) {
 			const key = from_pageid+'-'+pageid;
 			edges.set(key,{from_pageid,pageid,count:(edges.get(key)?.count??0)+1});
@@ -94,45 +95,48 @@ function report(s:Reader, now:Date, timezone:string) {
 		const offset = (Date.parse(dateKey(new Date(timestamp)))-Date.parse(start))/day;
 		if (!days[offset]) continue;
 		days[offset].add(pageid);
-		if (week.has(pageid)) continue;
+		if (domain && !evidence.has(pageid)) evidence.set(pageid,domain);
 		week.add(pageid);
-		const key = tags.get(pageid)||'unknown';
+	}
+	for (const pageid of week) {
+		const key = evidence.get(pageid)||tags.get(pageid)||'unknown';
 		counts[key]=(counts[key]||0)+1;
 	}
 	return {enabled:true,timezone,total:new Set(recent.map(v=>v.pageid)).size,recent:recent.slice(0,100),
 		edges:[...edges.values()].slice(0,30),week:{start,count:week.size,days:days.map(d=>d.size),domains:counts}};
 }
 
-function handle(s:Reader,path:string,options:RequestInit) {
-	const method = options.method||'GET';
-	const body = JSON.parse(String(options.body||'{}'));
+function handle(s:Reader, path:string, method:string, body:ReturnType<typeof JSON.parse>, snapshot:{revision:string;count:number}) {
 	const now = new Date(), date = dateKey(now), timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const prefs = s.prefs;
 	const id = Number(path.split('/').pop());
 	const user = {id:s.id,display_name:'本机读者',email:null,is_guest:true,created_at:prefs.updated_at,last_seen_at:now.toISOString()};
 	if (s.batch?.date!==date) delete s.batch;
-	const reset = () => { delete s.batch; prefs.updated_at=now.toISOString(); };
+	const reset = () => { delete s.batch; prefs.updated_at=new Date(Math.max(now.getTime(), Date.parse(prefs.updated_at)+1)).toISOString(); };
 	switch (method+' '+path) {
 		case 'POST /api/auth/guest': return {user,token:null};
 		case 'GET /api/auth/me': return user;
 		case 'DELETE /api/auth/me': reset(); Object.assign(s,fresh()); return {};
-		case 'GET /api/auth/export': return {
-			...s,
-			content_sources: {
-				summary: '维基百科贡献者 · 导言节选，已转为纯文本 · CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/',
-				description: 'Wikidata · CC0 https://creativecommons.org/publicdomain/zero/1.0/'
-			},
-			saved: s.saved.map(item => ({ ...item, source_url: item.revision
-				? 'https://zh.wikipedia.org/w/index.php?oldid=' + item.revision
-				: 'https://zh.wikipedia.org/?curid=' + item.pageid }))
-		};
+		case 'GET /api/auth/export': return makeBackup(s);
+		case 'GET /api/device/summary': return {revision:snapshot.revision, saved:s.saved.length, visits:snapshot.count};
+		case 'POST /api/device/restore': {
+			if (snapshot.revision !== body.revision) throw new ApiError('本机数据已变更，请重新选择备份并确认。',409);
+			const library = decodeBackup(body.file,domains.map(d=>d.id));
+			library.prefs.history_version = prefs.history_version+1;
+			library.prefs.history_enabled = body.enableHistory === true;
+			reset();
+			library.prefs.updated_at = prefs.updated_at;
+			Object.assign(s,library,{id:newId()});
+			return {saved:s.saved.length, visits:s.visits.length};
+		}
 		case 'GET /api/taxonomy': return {domains,category_labels:labels,entity_types:{},relation_sources:{},kinds:{},total_articles:0};
 		case 'GET /api/preferences': return prefs;
 		case 'PATCH /api/preferences':
 		case 'PATCH /api/profile':
 			if ('history_enabled' in body && body.history_enabled!==prefs.history_enabled) prefs.history_version++;
 			Object.assign(prefs,body);
-			reset();
+			// Appearance and digest settings should not reshuffle today's recommendations.
+			if (Object.keys(body).some(k=>!['theme','weekly_digest','daily_reminder','reminder_time'].includes(k))) reset();
 			return path.endsWith('profile')?interest(s):prefs;
 		case 'GET /api/directory': return {enabled:true,ai_enabled:false,items:s.saved};
 		case 'POST /api/directory': {

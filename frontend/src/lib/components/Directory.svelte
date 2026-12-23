@@ -1,35 +1,40 @@
 <script lang="ts">
+	import { eventId, journal } from '$lib/journal.svelte';
 	import WikiNotice from '$lib/components/WikiNotice.svelte';
 	import JourneyReport from './JourneyReport.svelte';
-	import Resume from './Resume.svelte';
-	import { pathTo } from '$lib/reading';
-	import type { Visit } from '$lib/types';
+	import HomeSky from './HomeSky.svelte';
+	import HomeDaily from './HomeDaily.svelte';
+	import NearStars from './NearStars.svelte';
 	import TrailNav from './TrailNav.svelte';
 	import { trail, type PageRef } from '$lib/trail.svelte';
 	import ArticlePreview from './ArticlePreview.svelte';
+	import ReadingShelf from './ReadingShelf.svelte';
+	import { localEntry, localLinks } from '$lib/readingShelf';
 	import { discover } from '$lib/discover';
 	import TopicLinks from './TopicLinks.svelte';
 	import KnowledgeMap from './KnowledgeMap.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError } from '$lib/api';
+	import { api, ApiError, deviceOnly } from '$lib/api';
 	import { session } from '$lib/session.svelte';
 	import { toast } from '$lib/toast.svelte';
-	import { categoryEvidence, pageNames, search, random, preview, describe, illustration, type Illustration, type Entry, type Saved, type Hit } from '$lib/wiki';
+	import { resolveTopics, categoryEvidence, search, random, preview, describe, illustration, type Illustration, type Entry, type Saved, type Hit } from '$lib/wiki';
 
 	const path = page.url.pathname || '/';
 	const library = path === '/journey';
 	const exploring = path === '/explore';
-	const origin = exploring && !page.url.searchParams.has('new') ? (trail.restoring ? trail.explored : trail.current) : undefined;
-	const detail = path.startsWith('/article/') || !!origin;
+	const focus = exploring ? Number(page.url.searchParams.get('focus')) : 0;
+	const origin = focus && trail.current?.pageid === focus ? trail.current : undefined;
+	const detail = path.startsWith('/article/') || !!focus;
+	const graphFirst = !!focus || page.url.searchParams.has('graph');
 	let visit: PageRef | undefined;
-	let previous = $state<PageRef[]>([]);
 	let steps = $state<PageRef[]>([]);
 	let image = $state<Illustration | null>(null);
 	const query = page.url.searchParams.get('q')?.trim() || '';
 	const home = path === '/' && !query;
-	const heading = library ? '我的目录' : origin ? '沿着关联探索' : detail ? '词条摘要' :
+	const localMode = deviceOnly && (path === '/search' || detail) && page.url.searchParams.get('offline') === '1';
+	const heading = library ? '我的目录' : localMode ? (detail ? '离线阅读' : '本机阅读') : graphFirst ? '沿着关联探索' : detail ? '词条摘要' :
 		path === '/search' ? '搜索维基百科' : path === '/explore' ? '探索新主题' : '今天想了解什么？';
 	let input = $state(query);
 	let saved = $state<Saved[]>([]);
@@ -48,14 +53,39 @@
 	let aiEnabled = $state(false);
 	let legacy = $state(false);
 	let error = $state('');
+	let reread = $state(0);
+	const localCopy = $derived(home && error && saved.length ? saved[reread % saved.length] : null);
 	let reason = $state('');
 	const lifetime = new AbortController();
 	let controller = new AbortController();
 	const current = $derived(saved.find(i => i.pageid === entry?.pageid));
 	const topics = $derived((session.taxonomy?.domains || []).filter(d => !session.prefs?.excluded_domains.includes(d.id)));
 	const wiki = (id: number) => 'https://zh.wikipedia.org/?curid=' + id;
-	const lookup = (q: string) => '/search?q=' + encodeURIComponent(q);
+	const lookup = (q: string) => '/search?' + (localMode ? 'offline=1&' : '') + 'q=' + encodeURIComponent(q);
 	const external = 'https://zh.wikipedia.org/wiki/Special:Search?search=' + encodeURIComponent(query);
+
+	let linkRequest: AbortController | undefined;
+	async function openArticle(event: MouseEvent, title: string) {
+		if (!entry || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		event.preventDefault();
+		linkRequest?.abort();
+		linkRequest = new AbortController();
+		const signal = AbortSignal.any([controller.signal, linkRequest.signal]);
+		const from = entry.pageid;
+		const href = (event.currentTarget as HTMLAnchorElement).href;
+		try {
+			const [target] = await resolveTopics([title], 0, signal);
+			if (signal.aborted) return;
+			if (target) {
+				trail.plan(target.pageid, 'related', from);
+				await goto('/article/' + target.pageid);
+				return;
+			}
+		} catch {
+			if (signal.aborted) return;
+		}
+		window.location.assign(href);
+	}
 
 	async function reloadDirectory(signal?: AbortSignal) {
 		const result = await api.get<{items: Saved[]; enabled: boolean; ai_enabled?: boolean}>('/api/directory', signal).catch(err => {
@@ -68,23 +98,6 @@
 		aiEnabled = !!result.ai_enabled;
 		saved = result.items;
 		return result.enabled;
-	}
-
-	async function resumePoint(signal: AbortSignal) {
-		try {
-			const { items } = await api.get<{items: Visit[]}>('/api/activity/recent', signal);
-			if (!items.length || signal.aborted) return;
-			// Do not let the random lead on a return visit displace a deliberate path.
-			const index = Math.max(0, items.findIndex(item => item.source !== 'random'));
-			const names = new Map(saved.map(item => [item.pageid, item.title]));
-			const path = pathTo(items, index, names);
-			const missing = path.filter(s => !names.has(s.pageid)).map(s => s.pageid);
-			if (missing.length) {
-				const resolved = await pageNames(missing, signal).catch(() => new Map<number, string>());
-				for (const [id, name] of resolved) names.set(id, name);
-			}
-			if (!signal.aborted) previous = pathTo(items, index, names);
-		} catch { /* A missing optional resume point must never block discovery. */ }
 	}
 
 	async function load() {
@@ -119,10 +132,11 @@
 				if (origin && trail.current?.pageid === entry.pageid) {
 					visit = origin;
 				} else {
-					visit = trail.visit(entry, home && !restore ? 'random' : undefined);
-					void session.record(visit, 'open');
+					visit = trail.visit(entry, home && !restore ? 'random' : undefined, eventId());
+					session.record(visit, 'open', result.links, categoryEvidence(result.categories,session.taxonomy?.category_labels)?.domain,
+						result.moreLinks);
 				}
-				if (exploring) trail.explored = visit;
+
 				steps = trail.steps;
 				if (result.imageName) {
 					void illustration(result.imageName, signal).then(value => {
@@ -172,23 +186,46 @@
 		finally { busy = false; }
 	}
 
-	onMount(() => { void load(); return () => { controller.abort(); lifetime.abort(); }; });
+	onMount(() => {
+		const initial = load();
+		const signal = lifetime.signal;
+		if (session.prefs?.history_enabled && (home || (detail && !journal.loaded))) {
+			void Promise.all([initial,journal.refresh(session.prefs,signal)]).then(()=>{
+				if (home && online && session.prefs?.history_enabled && !journal.failed && !signal.aborted)
+					void journal.enrich(session.taxonomy?.category_labels ?? {},signal,50);
+			});
+		}
+		return () => { controller.abort(); lifetime.abort(); };
+	});
 </script>
 
 <svelte:head><title>{entry?.title || heading} · Curiosity</title></svelte:head>
-<div class="index-page">
+<div class={['index-page',{home}]}>
+	{#if home}
+		<header class="welcome">
+			<h1>{heading}</h1>
+			<p>读一篇词条，沿着链接点亮知识星图。</p>
+		</header>
+	{:else}
 	<header class="daily-heading">
 		<h1>{heading}</h1>
-		<span>{library ? '仅自己可见 · ' + saved.length + ' 篇摘要' : '中文维基百科 × Wikidata'}</span>
+		<span>{library ? '仅自己可见 · ' + saved.length + ' 篇摘要' : localMode ? '离线选读与个人收藏' : '中文维基百科 × Wikidata'}</span>
 	</header>
+	{/if}
 	{#if !detail && !library}
 		<form class="search-box" onsubmit={(e) => { e.preventDefault(); const q = input.trim(); if (q) void (q === query ? load() : goto(lookup(q))); }}>
-			<input type="search" required maxlength="100" bind:value={input} aria-label="搜索维基百科" placeholder="搜索词条，例如量子力学" />
+			<input type="search" required maxlength="100" bind:value={input} aria-label={localMode ? '搜索离线选读和收藏' : '搜索维基百科'}
+				placeholder={localMode ? '搜索选读或收藏，例如月球' : '搜索词条，例如量子力学'} />
 			<button class="btn btn--primary btn--sm">搜索</button>
 		</form>
-		<p class="small muted">设备直接查询维基服务。{#if session.prefs?.history_enabled}正在保存探索历史。{:else}探索历史已关闭。{/if} <a class="text-link" href="/settings#data">隐私设置</a></p>
+		<p class="small muted query-note">
+			<span>{localMode ? '只在本机搜索。' : '设备直连维基百科。'}{session.prefs?.history_enabled ? '正在保存探索历史。' : '探索历史已关闭。'}</span>
+			<span><a class="text-link" href="/settings#data">隐私设置</a>
+				{#if deviceOnly} · <a class="text-link" href={localMode ? '/search' : '/search?offline=1'}>{localMode ? '在线搜索' : '离线选读'}</a>{/if}
+			</span>
+		</p>
 		{#if exploring}<a class="text-link" href="/">随机读一篇 ↗</a>{/if}
-		{#if !home && !query}
+		{#if !home && !query && !localMode}
 			<div class="chip-row">{#each topics as d}<a class="chip" href={lookup(d.name)}>{d.name}</a>{/each}</div>
 		{/if}
 	{/if}
@@ -197,19 +234,56 @@
 	{/if}
 	{#if error}
 		<div class="status-banner" role="alert">{error}
-			<button class="text-link" onclick={load}>重试</button>
-			{#if home}<a href="/journey">打开我的目录</a>{/if}
-			<a href={detail && (origin?.pageid ?? Number(page.params.id)) > 0 ? wiki(origin?.pageid ?? Number(page.params.id)) : external} target="_blank" rel="noreferrer">前往维基百科 ↗</a>
+			<div class="retry">
+				{#if localMode && detail}<a href={'/article/'+page.params.id}>获取最新摘要</a>
+				{:else}<button class="text-link" onclick={load}>重试</button>{/if}
+				{#if !library}<a href="/journey">打开我的目录</a>{/if}
+				{#if !library && !home && !localMode}<a href={detail && (focus || Number(page.params.id)) > 0 ? wiki(focus || Number(page.params.id)) : external} target="_blank" rel="noreferrer">前往维基百科 ↗</a>{/if}
+			</div>
 		</div>
 	{/if}
 	{#if home}
-		{#if session.prefs?.history_enabled}<Resume path={previous} />{/if}
-		<div class="actions"><h2>随机发现</h2><button class="text-link" disabled={busy} onclick={load}>换一篇 ↻</button></div>
-	{/if}
-	{#if loading}
+		<div class="discovery">
+			{#if localCopy}
+			<section aria-label="重读收藏">
+				<div class="actions">
+					<h2>重读收藏</h2>
+					{#if saved.length > 1}
+						<button class="text-link" disabled={busy} onclick={() => reread++}>换一篇 ↻</button>
+					{/if}
+				</div>
+				{#key localCopy.pageid}
+					<ArticlePreview entry={localCopy} current={localCopy} image={null} onRead={()=>{}} {busy} {legacy} {change} />
+				{/key}
+			</section>
+			{:else if error && deviceOnly}
+				<ReadingShelf {saved} compact />
+			{:else if !error}
+			<section aria-label="随机发现">
+				<div class="actions"><h2>随机发现</h2><button class="text-link" disabled={busy || loading} onclick={load}>换一篇 ↻</button></div>
+				{#if loading}
+					<div class="loading-block" role="status">正在查询…</div>
+				{:else if entry}
+					{#key entry.pageid}
+						<ArticlePreview home onRead={() => { if (visit && !error) session.record(visit, 'read'); }} {image} {entry} {current} {busy} {legacy} {change} />
+						<NearStars compact {entry} {links} {saved} />
+					{/key}
+				{/if}
+			</section>
+			{/if}
+			<HomeSky {saved} />
+		</div>
+		{#if online && !legacy && entry}<HomeDaily savedIds={new Set(saved.map(s=>s.pageid))} />{/if}
+	{:else if loading}
 		<div class="loading-block" role="status">{library ? '正在打开目录…' : '正在查询…'}</div>
+	{:else if deviceOnly && !library && !detail && (localMode || error)}
+		<ReadingShelf {saved} {query} />
 	{:else if library}
 		{#if session.prefs?.history_enabled && !error}
+			<div class="actions">
+				<a class="text-link" href="/explore">我的知识星图 →</a>
+				<a class="text-link" href="/explore?view=paths">全部探索路径 →</a>
+			</div>
 			{#key saved}<JourneyReport {saved} {online} />{/key}
 		{:else if !error}
 			<p class="small muted">探索历史已关闭。<a class="text-link" href="/settings#data">管理历史与隐私</a> · <a class="text-link" href="/settings#profile">查看兴趣偏好</a></p>
@@ -266,6 +340,23 @@
 </div>
 
 <style>
+	.query-note { display:flex; flex-wrap:wrap; gap:4px 8px; }
+	.retry { margin-top:5px; display:flex; flex-wrap:wrap; align-items:center; gap:6px 18px; }
+	.retry a, .retry button { font-weight:650; padding:5px 0; color:var(--accent-deep); }
+	.related { margin-top:24px; }
+	.index-page.home { max-width:1180px; }
+	.welcome { margin-bottom:22px; }
+	.welcome h1 { font-size:clamp(25px,3.5vw,38px); }
+	.welcome p { font-size:15px; margin:8px 0 0; }
+	.home .search-box { border:1px solid var(--border-strong); background:var(--card); padding:8px 10px 9px 18px; }
+	.home .search-box input { font:500 16px var(--sans); }
+	.discovery { display:grid; grid-template-columns:minmax(0,1fr) minmax(270px,33%); gap:clamp(24px,3.8vw,54px); }
+	.discovery .actions { margin:16px 0; }
+	@media(max-width:1030px) {
+		.discovery { grid-template-columns:minmax(0,1fr); gap:12px; }
+		.welcome p { font-size:14px; }
+	}
+
 	.shelf { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; }
 	.shelf input[type="search"] { flex: 1 1 260px; min-width: 0; }
 	.shelf label { display: inline-flex; gap: 8px; align-items: center; font-size:14px; }

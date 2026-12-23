@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import (
-    Activity, DirectoryEntry,
+    Activity, ActivityStep, DirectoryEntry,
     Article,
     Bookmark,
     Event,
@@ -366,16 +366,20 @@ def directory_overview(db: Session, user: User) -> dict:
     total = db.scalar(select(func.count(func.distinct(Activity.pageid))).where(
         Activity.user_id == user.id, Activity.event_type == "open"))
     days: list[set[int]] = [set() for _ in range(7)]
-    for pid, stamp in db.execute(opens.with_only_columns(Activity.pageid, Activity.timestamp).where(
-            Activity.timestamp >= _day_start_utc(start),
-            Activity.timestamp < _day_start_utc(today + timedelta(days=1)))):
+    # Newest explicit evidence wins. Older visits can fall back to a saved category.
+    domains = {}
+    weekly = opens.outerjoin(ActivityStep).with_only_columns(
+        Activity.pageid, Activity.timestamp, ActivityStep.domain
+    ).where(Activity.timestamp >= _day_start_utc(start),
+            Activity.timestamp < _day_start_utc(today + timedelta(days=1)))
+    for pid, stamp, domain in db.execute(weekly):
         days[(_app_date(stamp) - start).days].add(pid)
+        if domain:
+            domains.setdefault(pid, domain)
     unique = set().union(*days)
-    # Only saved pages have persisted category evidence. Do not enrich history
-    # by storing additional metadata or inferring a topic from a title.
-    domains = {row.pageid: CATEGORY_DOMAIN.get(row.snapshot.get("category"), "unknown")
-               for row in db.scalars(select(DirectoryEntry).where(DirectoryEntry.user_id == user.id))
-               if row.pageid in unique}
+    for row in db.scalars(select(DirectoryEntry).where(DirectoryEntry.user_id == user.id)):
+        if row.pageid in unique:
+            domains.setdefault(row.pageid, CATEGORY_DOMAIN.get(row.snapshot.get("category"), "unknown"))
     distribution = Counter(domains.get(pid, "unknown") for pid in unique)
     edges = Counter((r["from_pageid"], r["pageid"]) for r in recent if r["from_pageid"])
     return {

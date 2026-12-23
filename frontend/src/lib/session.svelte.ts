@@ -1,6 +1,6 @@
 import { clearDaily } from './daily';
 import { trail, type PageRef } from './trail.svelte';
-import { toast } from './toast.svelte';
+import { journal } from './journal.svelte';
 import { api, ApiError, getToken, setToken } from './api';
 import type { Preferences, ProfilePayload, Taxonomy, UserPublic } from './types';
 
@@ -143,6 +143,7 @@ class Session {
 			password
 		});
 		trail.clear();
+		journal.clear();
 		clearDaily();
 		setToken(res.token);
 		this.user = res.user;
@@ -151,6 +152,7 @@ class Session {
 
 	async logout() {
 		trail.clear();
+		journal.clear();
 		clearDaily();
 		setToken(null);
 		this.user = null;
@@ -162,6 +164,7 @@ class Session {
 
 	resetReading() {
 		trail.clear();
+		journal.clear();
 		this.resetDaily();
 	}
 
@@ -172,18 +175,8 @@ class Session {
 		} catch { /* Other tabs will re-check consent on the server. */ }
 	}
 
-	async record(ref: PageRef, event_type: 'open' | 'read') {
-		if (!this.prefs?.history_enabled || !this.user) return;
-		const uid = this.user.id;
-		const { pageid, qid, source, fromPageid } = ref;
-		try {
-			await api.post('/api/activity', {
-				pageid, qid, source, from_pageid: fromPageid, event_type,
-				version: this.prefs.history_version, event_id: globalThis.crypto?.randomUUID?.()
-			});
-		} catch {
-			if (this.user?.id === uid) toast.show('本次探索未保存，可继续阅读。');
-		}
+	record(ref: PageRef, event_type: 'open' | 'read', links?:string[], domain?:string, moreLinks?:boolean) {
+		if (this.user && this.prefs) journal.record(ref,event_type,this.prefs,links,domain,moreLinks);
 	}
 
 	async track(

@@ -24,7 +24,7 @@
 
 	function isActive(href: string): boolean {
 		const path = page.url.pathname || '/';
-		if (href === '/') return path === '/' || path.startsWith('/article');
+		if (href === '/explore' && path.startsWith('/article/')) return true;
 		return path === href || path.startsWith(href + '/');
 	}
 

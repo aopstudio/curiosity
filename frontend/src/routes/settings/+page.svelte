@@ -344,6 +344,7 @@
 		dataBusy = true;
 		try {
 			await api.del('/api/auth/me');
+			session.resetReading();
 			await session.logout();
 			toast.show('数据已删除');
 			await goto('/');

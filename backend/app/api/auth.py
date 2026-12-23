@@ -13,6 +13,7 @@ from ..database import get_db
 from ..deps import get_current_user, get_optional_user
 from ..models import (
     Activity,
+    ActivityStep,
     ReaderOptions,
     ReaderRule,
     DirectoryBatch,
@@ -28,7 +29,7 @@ from ..models import (
 )
 from ..services.daily import daily_context
 from ..services.interest import rules_for
-from ..services.activity import activity_query, public_activity, reader_settings
+from ..services.activity import atlas_rows, reader_settings
 from ..schemas import GuestIn, LoginIn, RegisterIn, UserPatch
 from ..security import create_access_token, hash_password, verify_password
 from ..serializers import iso_z, user_public
@@ -182,11 +183,13 @@ def _export_data(db: Session, user: User) -> dict:
         .all()
     )
     daily = daily_context(db, user)
+    activity = list(atlas_rows(db, user.id, opens_only=False))
+    activity.reverse()
     return {
         "directory_daily": {"date": daily["date"], "items": daily["items"]} if daily["retain_daily"] else None,
         "directory_profile": daily["profile"],
         "reader_rules": rules_for(db, user.id),
-        "activity": [public_activity(row) for row in db.scalars(activity_query(user.id))],
+        "activity": activity,
         "content_sources": {
             "summary": "维基百科贡献者 · 导言节选，已转为纯文本 · CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/",
             "description": "Wikidata · CC0 https://creativecommons.org/publicdomain/zero/1.0/",
@@ -283,7 +286,7 @@ def export_me(db: Session = Depends(get_db), user: User = Depends(get_current_us
 
 @router.delete("/me")
 def delete_me(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    for model in (DirectoryBatch, ReaderRule, Activity, ReaderOptions, DirectoryEntry, Event, Reading, Bookmark, InterestScore, DailyRecommendation, Preference):
+    for model in (DirectoryBatch, ReaderRule, ActivityStep, Activity, ReaderOptions, DirectoryEntry, Event, Reading, Bookmark, InterestScore, DailyRecommendation, Preference):
         db.query(model).filter(model.user_id == user.id).delete(synchronize_session=False)
     db.delete(user)
     db.commit()

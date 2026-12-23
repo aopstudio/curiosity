@@ -1,7 +1,8 @@
 <script lang="ts">
 	import WikiNotice from '$lib/components/WikiNotice.svelte';
 	import type { Entry, Illustration, Saved } from '$lib/wiki';
-	let { entry, onRead, image, current, busy, legacy, change }: {
+	let { home=false, entry, onRead, image, current, busy, legacy, change }: {
+		home?: boolean;
 		entry: Entry;
 		onRead: () => void;
 		image: Illustration | null;
@@ -10,9 +11,11 @@
 		legacy: boolean;
 		change: (item: Entry, action: 'save' | 'favorite' | 'remove') => Promise<void>;
 	} = $props();
+	let expanded = $state(false);
+	const lead = $derived(Array.from(entry.summary || ''));
 </script>
 
-<article>
+<article id="entry-summary" tabindex="-1" class={{home}}>
 	{#if image}
 		<figure>
 			<img src={image.url} alt={entry.title + '的百科配图'} referrerpolicy="no-referrer"

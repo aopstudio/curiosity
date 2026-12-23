@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -232,6 +233,20 @@ class Activity(Base):
     from_pageid: Mapped[int | None] = mapped_column(Integer)
     event_type: Mapped[str] = mapped_column(String(12))
     timestamp: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ActivityStep(Base):
+    """Optional lineage for an existing visit. Older databases keep their activity table."""
+    __tablename__ = "directory_steps"
+    __table_args__ = (
+        ForeignKeyConstraint(["user_id", "event_id"], ["directory_activity.user_id", "directory_activity.id"],
+                             ondelete="CASCADE"),
+    )
+
+    user_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    parent_id: Mapped[str | None] = mapped_column(String(32))
+    domain: Mapped[str | None] = mapped_column(String(24))
 
 
 class ReaderRule(Base):

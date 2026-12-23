@@ -1,7 +1,7 @@
 import type { Entry } from './wiki';
 
 export type Source = 'direct' | 'random' | 'search' | 'related' | 'daily' | 'directory' | 'resume' | 'back';
-export type PageRef = Pick<Entry, 'pageid' | 'title' | 'qid'> & { source: Source; fromPageid?: number };
+export type PageRef = Pick<Entry, 'pageid' | 'title' | 'qid'> & { source: Source; fromPageid?: number; eventId?: string; parentId?: string };
 type Intent = Pick<PageRef, 'pageid' | 'source' | 'fromPageid'>;
 
 // No URL parameters, persistent browser storage or summaries. A failed fetch is
@@ -12,7 +12,6 @@ export class Trail {
 	private pending?: Intent;
 	private replay?: PageRef[];
 	home?: number;
-	explored?: PageRef;
 	restoring = false;
 
 	get current(): PageRef | undefined { return this.path[this.cursor]; }
@@ -22,7 +21,7 @@ export class Trail {
 		this.path = [];
 		this.cursor = -1;
 		this.replay = undefined;
-		this.pending = this.home = this.explored = undefined;
+		this.pending = this.home = undefined;
 		this.restoring = false;
 	}
 
@@ -43,7 +42,7 @@ export class Trail {
 		this.replay = steps;
 	}
 
-	visit({ pageid, qid, title }: Pick<Entry, 'pageid' | 'qid' | 'title'>, origin?: Source): PageRef {
+	visit({ pageid, qid, title }: Pick<Entry, 'pageid' | 'qid' | 'title'>, origin?: Source, eventId?: string): PageRef {
 		const intent = this.pending?.pageid === pageid ? this.pending : undefined;
 		this.pending = undefined;
 		const replay = this.replay;
@@ -55,12 +54,18 @@ export class Trail {
 			ref.fromPageid = intent.fromPageid;
 		}
 		if (ref.source === 'related' && !ref.fromPageid) ref.source = 'direct';
+		if (eventId) {
+			ref.eventId = eventId;
+			ref.parentId = ref.fromPageid ? this.current?.eventId :
+				source === 'resume' ? replay?.at(-1)?.eventId :
+				source === 'back' ? this.path[index]?.eventId : undefined;
+		}
 		if (source === 'resume' && replay?.length) {
 			this.path = [...replay.slice(0,-1), ref].slice(-80);
 			this.cursor = this.path.length - 1;
 		} else if (index >= 0 && (source === 'back' || ref.fromPageid)) {
 			this.cursor = index;
-			this.path[index] = { ...this.path[index], title, qid };
+			this.path[index] = { ...this.path[index], title, qid, eventId };
 		} else {
 			this.path = ref.fromPageid ? [...this.steps, ref].slice(-80) : [ref];
 			this.cursor = this.path.length - 1;

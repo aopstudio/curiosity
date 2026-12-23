@@ -1,8 +1,10 @@
 <script lang="ts">
+	import { journal } from '$lib/journal.svelte';
 	import { trail } from '$lib/trail.svelte';
 	import { onMount } from 'svelte';
-	import { directEdges, graph, peers, type Peer, type Edge } from '$lib/wiki';
-	let { qid, title, pageid, categories, links }: { pageid: number; categories: string[]; links: string[]; qid: string; title: string } = $props();
+	import { directEdges, graph, peers, type Peer, type Edge, type Entry } from '$lib/wiki';
+	let { entry, categories, links }: { entry:Entry; categories: string[]; links: string[] } = $props();
+	const {pageid,title,qid} = $derived(entry);
 	let similar = $state<Peer[]>([]);
 	let pending = $state(false);
 	let failed = $state(false);
@@ -14,8 +16,8 @@
 		try {
 			const signal = controller.signal;
 			const direct = qid ? graph(qid, signal) : Promise.resolve([]);
-			void direct.then(result => { edges = directEdges(result); }, () => { edges = []; });
-			similar = await peers(qid, direct, signal, { pageid, categories, links });
+			void direct.then(result => { if (!signal.aborted) { edges = directEdges(result); journal.direct(pageid,edges); } }, () => { edges = []; });
+			similar = await peers(qid ?? '', direct, signal, { pageid, categories, links, entry });
 			start = 0;
 		} catch {
 			failed = true;

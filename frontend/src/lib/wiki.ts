@@ -34,8 +34,13 @@ async function request(params: Record<string, string>, signal: AbortSignal, data
 		signal.throwIfAborted();
 		const response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
 			signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]) });
-		if (!response.ok) throw new Error('维基服务暂时不可用（' + response.status + '）');
+		if (!response.ok) {
+			const message='维基服务暂时不可用（' + response.status + '）';
+			if ([403,429,503].includes(response.status) || response.headers.has('Retry-After')) throw new WikiBusy(message);
+			throw new Error(message);
+		}
 		const result: Result = await response.json();
+		if (result.error && ['ratelimited','maxlag'].includes(result.error.code)) throw new WikiBusy('维基服务繁忙，请稍后再试');
 		if (result.error || !(params.action === 'wbgetentities' ? result.entities : result.query)) throw new Error('维基服务没有返回有效数据');
 		return result;
 	} finally {
@@ -59,14 +64,16 @@ export async function random(signal: AbortSignal, count = 6) {
 }
 
 export async function preview(id: number, signal: AbortSignal) {
-	const page = (await request({ pageids: String(id), prop: 'extracts|pageprops|links|info|categories|pageimages',
+	const result = await request({ pageids: String(id), prop: 'extracts|pageprops|links|info|categories|pageimages',
 		piprop: 'name', pilicense: 'free', clshow: '!hidden', cllimit: '50',
-		exintro: '1', explaintext: '1', exchars: '600', plnamespace: '0', pllimit: '500' }, signal)).query?.pages?.[0];
+		exintro: '1', explaintext: '1', exchars: '600', plnamespace: '0', pllimit: '500' }, signal);
+	const page = result.query?.pages?.[0];
 	if (!page || page.pageid !== id) throw new Error('找不到这个词条，请重新搜索。');
 	const qid = page.pageprops?.wikibase_item ?? null;
 	const entry: Entry = { pageid: id, title: page.title, qid, description: "", favorite: false,
 		summary: Array.from(page.extract?.trim() ?? '').slice(0, 600).join(''), revision: page.lastrevid ?? null };
 	return { entry, imageName: page.pageimage, redirect: !!page.redirect, ambiguous: !!page.pageprops && 'disambiguation' in page.pageprops,
+		moreLinks: !!(result.continue?.plcontinue || result.continue?.clcontinue),
 		categories: (page.categories ?? []).map(c => c.title), links: (page.links ?? []).map(link => link.title).filter(t => t !== entry.title) };
 }
 
@@ -420,4 +427,19 @@ export async function briefs(ids: number[], signal: AbortSignal): Promise<Brief[
 			categories: (page.categories ?? []).map(c => c.title), qid: page.pageprops?.wikibase_item ?? null,
 			ambiguous: !!page.pageprops && 'disambiguation' in page.pageprops
 		}));
+}
+
+// Links and categories have separate cursors. Keep the original batch intact
+// and forward only the continuation fields associated with these two modules.
+export type AtlasBatch = {ids:number[]; cursor?:Record<string,string>};
+export async function atlasPages({ids,cursor}:AtlasBatch, signal: AbortSignal) {
+	const result = await request({pageids:ids.join('|'),prop:'info|categories|links',
+		clshow:'!hidden',cllimit:'500',plnamespace:'0',pllimit:'500',...cursor},signal);
+	const pages = (result.query?.pages ?? []).filter(page=>ids.includes(page.pageid) && !page.ns && !page.redirect && page.title)
+		.map(page=>({pageid:page.pageid,title:page.title,
+			categories:(page.categories ?? []).map(c=>c.title),
+			links:(page.links ?? []).map(l=>l.title)}));
+	const next=Object.fromEntries(Object.entries(result.continue ?? {}).filter(([key,value])=>
+		['continue','plcontinue','clcontinue'].includes(key) && typeof value==='string'));
+	return {pages,next:next.plcontinue || next.clcontinue ? {ids,cursor:next} : undefined};
 }
