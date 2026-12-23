@@ -1,12 +1,14 @@
 <script lang="ts">
 	import WikiNotice from '$lib/components/WikiNotice.svelte';
+	import BridgePicks from '$lib/components/BridgePicks.svelte';
 	import JourneyReport from '$lib/components/JourneyReport.svelte';
 	import { onMount } from 'svelte';
-	import { api, ApiError } from '$lib/api';
+	import { api, ApiError, deviceOnly } from '$lib/api';
 	import { session } from '$lib/session.svelte';
 	import { trail } from '$lib/trail.svelte';
-	import { candidatePool, hydrate } from '$lib/dailySources';
-	import { blocked, clearDaily, codeFor, dayKey, memo, mix, permitted, recall, replaceOne,
+	import { loadIssue, saveIssue, watchIssueDay } from '$lib/issue';
+	import { candidatePool } from '$lib/dailySources';
+	import { blocked, reduction, replaceOne,
 		type Candidate, type DailyContext } from '$lib/daily';
 	import { categoryEvidence, preview } from '$lib/wiki';
 
@@ -34,21 +36,9 @@
 		return pick.kind === 'cross' && pick.domain ? source + '，延伸到' + session.domainName(pick.domain) : source;
 	}
 
-	function reduction(pick: Candidate) {
-		if (pick.origin) return 'origin:' + pick.origin;
-		const domain = pick.topic ?? pick.domain;
-		return domain ? 'topic:' + domain : undefined;
-	}
-
 	async function persist(context: DailyContext, items: Candidate[]) {
-		const { date, version, revision } = context;
-		if (context.retain_daily) {
-			const result = await api.post<{revision: string}>(endpoint, {date, version, revision, items:items.map(codeFor)}, controller.signal);
-			context.revision = result.revision;
-		} else {
-			try { sessionStorage.setItem(dayKey, memo(context, items)); }
-			catch { note = '浏览器未允许会话存储，刷新后可能会换一组。'; }
-		}
+		const warning = await saveIssue(context,items,controller.signal);
+		if (warning) note = warning;
 	}
 
 	async function load(retried = false) {
@@ -61,33 +51,11 @@
 		pool = [];
 		skipped.clear();
 		try {
-			const data = await api.get<DailyContext>(endpoint, signal);
-			signal.throwIfAborted();
-			if (!data.enabled) throw new Error('站点已关闭联网检索，仍可查看个人目录。');
-			let cached = data.items;
-			if (data.retain_daily) clearDaily();
-			else {
-				try { cached = recall(data,sessionStorage.getItem(dayKey)); }
-				catch { cached = []; }
-			}
-			const excluded = blocked(data.profile);
-			const valid = cached.filter(p=>!excluded.has(p.pageid) && permitted(p,data.profile));
-			let next: Candidate[] = valid.length ? await hydrate(valid,data,signal) : [];
-			if (!next.length || next.length < cached.length) {
-				const available = await candidatePool(data,categories,signal);
-				signal.throwIfAborted();
-				pool = available;
-				if (next.length) {
-					for (const p of next) excluded.add(p.pageid);
-					const count = data.preferences.daily_count - next.length;
-					if (count > 0) next = [...next,...mix(pool,{...data.preferences,daily_count:count},excluded)];
-				} else next = mix(pool,data.preferences,excluded);
-				if (!next.length) throw new Error('今天还没有可用的候选。可以稍后重试或调整兴趣。');
-				await persist(data,next);
-			}
-			signal.throwIfAborted();
-			picks = next;
-			ctx = data;
+			const issue = await loadIssue(categories,signal);
+			picks = issue.picks;
+			pool = issue.pool;
+			note = issue.note;
+			ctx = issue.data;
 		} catch (err) {
 			if (signal.aborted) return;
 			if (!retried && err instanceof ApiError && err.status === 409) return void load(true);
@@ -115,12 +83,15 @@
 		const { signal } = controller;
 		try {
 			const exclude = new Set([...skipped, ...blocked(ctx.profile)]);
-			let next = replaceOne(picks,index,pool,exclude);
+			const rules = {...ctx.profile.rules};
+			const reduce = reduction(item);
+			if (action === 'reduce' && reduce) rules[reduce] = 'reduce';
+			let next = replaceOne(picks,index,pool,exclude,rules);
 			if (next === picks) {
 				const refreshed = await candidatePool(ctx,categories,signal,new Set([...exclude,...picks.map(p=>p.pageid)]));
 				signal.throwIfAborted();
 				pool = refreshed;
-				next = replaceOne(picks,index,pool,exclude);
+				next = replaceOne(picks,index,pool,exclude,rules);
 			}
 			if (next === picks) {
 				if (action === 'swap') { note = '暂时没有其他可换的词条。'; return; }
@@ -167,17 +138,10 @@
 
 	onMount(() => {
 		void load();
-		function rollover() {
-			if (!ctx || document.hidden || busy || loading || error) return;
-			const today = new Intl.DateTimeFormat('sv-SE', {timeZone:ctx.timezone}).format(new Date());
-			if (today !== ctx.date) void load();
-		}
-		const timer = setInterval(rollover,60000);
-		document.addEventListener('visibilitychange',rollover);
+		const stopWatching = watchIssueDay(() => busy || loading || error ? undefined : ctx, () => void load());
 		return () => {
 			controller.abort();
-			clearInterval(timer);
-			document.removeEventListener('visibilitychange',rollover);
+			stopWatching();
 		};
 	});
 </script>

@@ -25,7 +25,7 @@ async function fromOrigin(origin: InterestOrigin, rich: boolean, signal: AbortSi
 		const qid = view.entry.qid;
 		const direct = qid ? graph(qid, signal) : Promise.resolve([]);
 		const [similar, mentions] = await Promise.all([
-			peers(qid ?? '', direct, signal, {pageid:id, categories:view.categories.slice(0,2), links:view.links})
+			peers(qid ?? '', direct, signal, {pageid:id, categories:view.categories.slice(0,2), links:view.links,entry:view.entry})
 				.then(hits => convert(hits, 'peer')).catch(() => []),
 			readingTopics(view.entry.summary, view.links, view.entry, signal)
 				.then(hits => convert(hits.filter(t => !t.ambiguous), 'mention')).catch(() => [])

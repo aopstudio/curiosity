@@ -6,21 +6,24 @@ export interface Entry {
 	qid: string | null;
 	revision: number | null;
 	favorite: boolean;
+	adapted?: true;
 }
 export type Saved = Entry & { weight: number; category?: string | null };
-export type Hit = { pageid: number; title: string; snippet?: string; reason?: string };
+export type Hit = { pageid: number; title: string; snippet?: string; reason?: string; description?: string };
 type ImageInfo = { thumburl?: string; descriptionurl?: string; extmetadata?: Labels };
 type Page = Hit & { ns?: number; pageimage?: string; imageinfo?: ImageInfo[]; categories?: { title: string }[]; redirect?: boolean; extract?: string; lastrevid?: number; pageprops?: { wikibase_item?: string }; links?: Hit[] };
 type Labels = Record<string, { value: string }>;
 type Claim = { rank: string; mainsnak: { datavalue?: { value: { id?: string } } } };
 type Result = {
+	continue?: Record<string,string>;
 	error?: { code: string };
-	query?: { redirects?: {from: string; to: string}[]; normalized?: {from: string; to: string}[]; search?: Hit[]; random?: { id: number; title: string }[]; pages?: Page[] };
+	query?: { redirects?: {from: string; to: string}[]; normalized?: {from: string; to: string}[]; converted?: {from: string; to: string}[]; search?: Hit[]; random?: { id: number; title: string }[]; pages?: Page[] };
 	entities?: Record<string, { sitelinks?: { zhwiki?: { title: string } }; descriptions?: Labels; labels?: Labels; claims?: Record<string, Claim[]> }>;
 };
 
 // Keep each Wikimedia endpoint serial. Aborted queued work never reaches fetch.
 const queues = new Map<string, Promise<void>>();
+export class WikiBusy extends Error {}
 
 async function request(params: Record<string, string>, signal: AbortSignal, data: boolean | 'commons' = false): Promise<Result> {
 	const url = new URL(data === 'commons' ? 'https://commons.wikimedia.org/w/api.php' : data ? 'https://www.wikidata.org/w/api.php' : 'https://zh.wikipedia.org/w/api.php');
@@ -148,7 +151,7 @@ export async function graph(qid: string, signal: AbortSignal): Promise<Edge[]> {
 	});
 }
 
-export type Peer = { pageid: number; title: string; reason: string; matchCount?: number };
+export type Peer = Hit & { reason: string; matchCount?: number; corroborated?: boolean };
 
 // Use the same property in both directions. An instance and a subclass
 // of the same item are at different levels and must not be mixed.
@@ -182,7 +185,7 @@ async function wikidataPeers(qid: string, edges: Edge[], signal: AbortSignal): P
 		return title ? [{ id, title, shared }] : [];
 	}).sort((a, b) => b.shared.length - a.shared.length);
 	if (!candidates.length) return [];
-	const pages = await request({ titles: candidates.map(c => c.title).join('|'), prop: 'pageprops',
+	const pages = await request({ titles: candidates.map(c => c.title).join('|'), prop: 'pageprops|description',
 		ppprop: 'wikibase_item|disambiguation' }, signal);
 	const items: Peer[] = [];
 	for (const candidate of candidates) {
@@ -190,7 +193,7 @@ async function wikidataPeers(qid: string, edges: Edge[], signal: AbortSignal): P
 		if (!page || !page.pageid || (page.pageprops && 'disambiguation' in page.pageprops)) continue;
 		const reason = candidate.shared.map(e => (e.group === 'P279' ? '共同上位概念' :
 			e.group === 'P106' ? '相同职业' : '同属') + ' · ' + e.title).join(' / ');
-		items.push({ pageid: page.pageid, title: page.title, reason, matchCount: candidate.shared.length });
+		items.push({ pageid: page.pageid, title: page.title, reason, description:page.description, matchCount: candidate.shared.length });
 	}
 	return items;
 }
@@ -218,17 +221,25 @@ function disciplines(text: string) {
 }
 
 // Combine distinct evidence types so one long list cannot crowd out the others.
-export function readingCandidates(text: string, links: string[], title: string) {
+export function readingCandidates(text: string, links: string[], title: string, normalize=(s:string)=>s) {
 	const candidates = new Map<string, string>();
+	const sourceName = normalize(title);
 	const add = (name: string, reason: string) => {
-		if (name !== title && name.length >= 2 && name.length <= 50 && !candidates.has(name))
+		if (name.length >= 2 && name.length <= 50 && !candidates.has(name) && normalize(name)!==sourceName)
 			candidates.set(name, reason);
 	};
 	const works = [...text.matchAll(/《([^《》|\n]{2,40})》/gu)].map(m => m[1]);
 	const fields = disciplines(text);
-	const mentions = links.filter(name => name !== title && name.length >= 2 && text.includes(name))
-		.sort((a,b) => text.indexOf(a) - text.indexOf(b) || b.length - a.length)
-		.filter((name, i, all) => !all.some((other, j) => j !== i && other.includes(name)));
+	// Content can be in the device's preferred variant while page links retain
+	// their canonical spellings. Match folded text, but resolve the original title.
+	const body = normalize(text);
+	const mentions = links.flatMap(name=>{
+		const folded = normalize(name);
+		const at = body.indexOf(folded);
+		return at>=0 && folded.length>=2 && folded!==sourceName ? [{name,folded,at}] : [];
+	}).sort((a,b)=>a.at-b.at || b.folded.length-a.folded.length)
+		.filter(({folded},i,all)=>!all.some((other,j)=>other.folded===folded ? j<i : other.folded.includes(folded)))
+		.map(item=>item.name);
 	for (let i = 0; i < Math.max(fields.length, works.length, mentions.length); i++) {
 		if (fields[i]) add(fields[i], '从文中提取的学科');
 		if (works[i]) add(works[i], '文中提及的作品');
@@ -237,22 +248,40 @@ export function readingCandidates(text: string, links: string[], title: string) 
 	return candidates;
 }
 
-export type Topic = { name: string; pageid: number; title: string; ambiguous: boolean; reason?: string };
-export async function readingTopics(text: string, links: string[], entry: Entry, signal: AbortSignal) {
-	const candidates = readingCandidates(text, links, entry.title);
-	const matches = await resolveTopics([...candidates.keys()], entry.pageid, signal);
-	return matches.sort((a,b) => Number(candidates.get(a.name) === '正文提及并链接') -
-		Number(candidates.get(b.name) === '正文提及并链接'))
-		.map(item => ({ ...item, reason: candidates.get(item.name) }));
+export type Topic = Hit & { name: string; ambiguous: boolean; summary?:string; explicit?:boolean };
+
+// The dictionary is loaded only for article relationships. A missing optional
+// chunk must not prevent opening the verified links in their original order.
+async function rerank<T extends Topic | Peer>(entry:Entry, items:T[], links:string[], categories?:string[]) {
+	if (items.length < 2 || !entry.summary) return items;
+	const module = await import('./relevance.ts').catch(()=>null);
+	return module ? module.rankRelated({...entry,links,categories},items) : items;
 }
 
-export async function resolveTopics(names: string[], current: number, signal: AbortSignal) {
+export async function readingTopics(text: string, links: string[], entry: Entry, signal: AbortSignal) {
+	const module = await import('./relevance.ts').catch(()=>null);
+	signal.throwIfAborted();
+	let candidates;
+	try {
+		candidates = readingCandidates(text,links,entry.title,module?.canonical);
+	} catch {
+		candidates = readingCandidates(text,links,entry.title);
+	}
+	const matches = await resolveTopics([...candidates.keys()], entry.pageid, signal, true);
+	const baseline = matches.map(item=>{
+		const reason = candidates.get(item.name);
+		return {...item,reason,explicit:reason!=='正文提及并链接'};
+	}).sort((a,b)=>Number(b.explicit)-Number(a.explicit));
+	return module ? module.rankRelated({...entry,links},baseline) : baseline;
+}
+
+export async function resolveTopics(names: string[], current: number, signal: AbortSignal, withText=false) {
 	const found = new Map<number, Topic>();
 	// Bound individual request URLs without truncating the candidate list.
 	for (let offset = 0; offset < names.length; offset += 15) {
 		signal.throwIfAborted();
 		const batch = names.slice(offset, offset + 15);
-		const matches = await resolveBatch(batch, current, signal);
+		const matches = await resolveBatch(batch, current, signal, withText);
 		for (const item of matches) {
 			if (!found.has(item.pageid)) found.set(item.pageid, item);
 		}
@@ -260,10 +289,12 @@ export async function resolveTopics(names: string[], current: number, signal: Ab
 	return [...found.values()];
 }
 
-async function resolveBatch(names: string[], current: number, signal: AbortSignal) {
-	const { query } = await request({ titles: names.join('|'), redirects: '1', prop: 'pageprops',
+async function resolveBatch(names: string[], current: number, signal: AbortSignal, withText:boolean) {
+	const { query } = await request({ titles: names.join('|'), redirects: '1', converttitles: '1',
+		prop: withText ? 'pageprops|description|extracts' : 'pageprops',
+		...(withText ? {exintro:'1',explaintext:'1',exlimit:'15',exchars:'170'} : {}),
 		ppprop: 'disambiguation' }, signal);
-	const aliases = new Map([...(query?.normalized ?? []), ...(query?.redirects ?? [])].map(r => [r.from, r.to]));
+	const aliases = new Map([...(query?.normalized ?? []), ...(query?.converted ?? []), ...(query?.redirects ?? [])].map(r => [r.from, r.to]));
 	const found = new Map<number, Topic>();
 	for (const name of names) {
 		let title = name;
@@ -271,12 +302,13 @@ async function resolveBatch(names: string[], current: number, signal: AbortSigna
 		const page = query?.pages?.find(p => p.title === title);
 		if (!page?.pageid || page.pageid === current || found.has(page.pageid)) continue;
 		found.set(page.pageid, { name, title, pageid: page.pageid,
+			...(withText ? {description:page.description,summary:page.extract?.slice(0,180)} : {}),
 			ambiguous: !!page.pageprops && 'disambiguation' in page.pageprops });
 	}
 	return [...found.values()];
 }
 
-type PeerContext = { pageid: number; categories: string[]; links: string[] };
+type PeerContext = { pageid: number; categories: string[]; links: string[]; entry?: Entry };
 type CategoryGroup = { label: string; pages: Page[] };
 
 // Maintenance and date categories alone are weak evidence of a shared subject.
@@ -316,7 +348,8 @@ export function rankCategories(context: PeerContext, groups: CategoryGroup[], wd
 		const votes = Number(labels.size > 0) + Number(reasons.size > 0);
 		const evidence = [...reasons];
 		if (labels.size) evidence.unshift('共同分类 · ' + [...labels].join('、'));
-		const peer = { pageid: page.pageid, title: page.title, reason: evidence.join(' / ') };
+		const peer = { pageid: page.pageid, title: page.title, reason: evidence.join(' / '),
+			...(page.description ? {description:page.description} : {}), ...(votes>1 ? {corroborated:true} : {}) };
 		return { peer, votes, support: labels.size + wdCount, linked: Number(links.has(page.title)), position };
 	});
 	return ranked.sort((a,b) => b.votes - a.votes || b.linked - a.linked || b.support - a.support ||
@@ -331,7 +364,7 @@ async function categoryPeers(context: PeerContext, signal: AbortSignal) {
 		signal.throwIfAborted();
 		const results = await Promise.allSettled(labels.slice(i, i + 2).map(async label => {
 			const response = await request({ generator: 'categorymembers', gcmtitle: 'Category:' + label,
-				gcmnamespace: '0', gcmtype: 'page', gcmlimit: '50', prop: 'pageprops|info',
+				gcmnamespace: '0', gcmtype: 'page', gcmlimit: '50', prop: 'pageprops|info|description',
 				ppprop: 'disambiguation' }, signal);
 			return { label, pages: response.query?.pages ?? [] };
 		}));
@@ -352,7 +385,8 @@ export async function peers(qid: string, edges: Promise<Edge[]>, signal: AbortSi
 	const wd = data.status === 'fulfilled' ? data.value : [];
 	if (!groups.length && !wd.length && (wiki.status === 'rejected' || data.status === 'rejected'))
 		throw new Error('同类查询不可用');
-	return rankCategories(context, groups, wd);
+	const baseline = rankCategories(context, groups, wd);
+	return context.entry ? rerank(context.entry,baseline,context.links,context.categories) : baseline;
 }
 
 export type Illustration = { url: string; source: string; license: string; licenseUrl: string; author: string; title: string };

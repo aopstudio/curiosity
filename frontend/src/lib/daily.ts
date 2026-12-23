@@ -40,7 +40,44 @@ export function quotas(prefs: Ratios) {
 	return {interest: result[0], cross: result[1], random: result[2]};
 }
 
-export function mix(pool: Candidate[], prefs: Ratios, exclude = new Set<number>()): Candidate[] {
+export function reduction(pick: PickCode) {
+	if (pick.origin) return 'origin:' + pick.origin;
+	const domain = pick.topic ?? pick.domain;
+	return domain ? 'topic:' + domain : undefined;
+}
+
+type Rules = DirectoryProfile['rules'];
+function reducedKey(pick:PickCode, rules:Rules) {
+	const key = reduction(pick);
+	return key && rules[key] === 'reduce' ? key : undefined;
+}
+
+// Count the slots a source would normally have earned. Give a reduced source
+// about a quarter of that allocation, using the rest only to avoid shortfalls.
+export function mix(pool: Candidate[], prefs: Ratios, exclude = new Set<number>(), rules: Rules = {}): Candidate[] {
+	const original = allocate(pool,prefs,exclude);
+	const counts = new Map<string,number>();
+	for (const pick of original) {
+		const key = reducedKey(pick,rules);
+		if (key) counts.set(key,(counts.get(key) ?? 0)+1);
+	}
+	if (!counts.size) return original;
+	const keep = new Set<number>();
+	for (const [key,count] of counts) {
+		const retained = original.filter(p=>reducedKey(p,rules)===key).slice(0,Math.round(count/4));
+		for (const p of retained) keep.add(p.pageid);
+	}
+	const selected = pool.filter(p=>!reducedKey(p,rules) || keep.has(p.pageid));
+	const result = allocate(selected,prefs,exclude);
+	const used = new Set(result.map(p=>p.pageid));
+	for (const pick of original) {
+		if (result.length >= prefs.daily_count) break;
+		if (!used.has(pick.pageid)) result.push(pick);
+	}
+	return result;
+}
+
+function allocate(pool: Candidate[], prefs: Ratios, exclude:Set<number>): Candidate[] {
 	const unique = new Map<number, Candidate>();
 	// Preserve a verified bridge in preference to a weaker match of the same page.
 	for (const kind of ['cross', 'interest', 'random']) {
@@ -63,11 +100,13 @@ export function mix(pool: Candidate[], prefs: Ratios, exclude = new Set<number>(
 	return picks;
 }
 
-export function replaceOne(items: Candidate[], index: number, pool: Candidate[], exclude = new Set<number>()) {
+export function replaceOne(items: Candidate[], index: number, pool: Candidate[], exclude = new Set<number>(), rules: Rules = {}) {
 	if (!items[index]) return items;
 	const used = new Set([...exclude, ...items.map(p => p.pageid)]);
 	const options = pool.filter(p => !used.has(p.pageid));
-	const next = options.find(p => p.kind === items[index].kind) ?? options[0];
+	const preferred = options.filter(p=>!reducedKey(p,rules));
+	const next = preferred.find(p => p.kind === items[index].kind) ?? preferred[0] ??
+		options.find(p=>p.kind===items[index].kind) ?? options[0];
 	return next ? items.map((p,i) => i === index ? next : p) : items;
 }
 
