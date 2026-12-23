@@ -1,7 +1,8 @@
 {
   "name": "curiosity-frontend",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.3",
+  "androidVersionCode": 5,
   "type": "module",
   "scripts": {
     "dev": "vite dev --port 5173",
@@ -12,8 +13,10 @@
     "test:browser": "node tests/browser/run.mjs",
     "dev:mobile": "VITE_DEVICE_ONLY=true vite dev --port 5174",
     "build:mobile": "VITE_DEVICE_ONLY=true vite build && node -e \"require('fs').rmSync('mobile-build/plates',{recursive:true,force:true})\"",
-    "mobile:ios": "npm run build:mobile && (test -d ios || cap add ios) && cap sync ios",
-    "mobile:android": "npm run build:mobile && (test -d android || cap add android) && cap sync android"
+    "mobile:ios": "npm run build:mobile && (test -d ios || cap add ios) && cap sync ios && node mobile.config.ts ios",
+    "mobile:android": "npm run build:mobile && (test -d android || cap add android) && cap sync android && node mobile.config.ts android",
+    "apk:debug": "npm run mobile:android && cd android && ./gradlew :app:assembleDebug",
+    "apk": "npm run mobile:android && node mobile.config.ts apk"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.7.1",
@@ -23,6 +26,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^24.0.0",
     "playwright": "^1.66.1",
+    "sharp": "^0.35.6",
     "svelte": "^5.62.0",
     "svelte-check": "^4.8.1",
     "tailwindcss": "^4.3.5",
@@ -31,11 +35,14 @@
   },
   "dependencies": {
     "@capacitor/android": "^8.7.1",
+    "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.7.1",
     "@capacitor/ios": "^8.7.1",
     "@fontsource-variable/newsreader": "^5.3.1",
     "@fontsource-variable/noto-sans-sc": "^5.3.2",
     "@fontsource-variable/noto-serif-sc": "^5.3.2",
-    "cytoscape": "^3.35.1"
+    "curiosity-backup": "file:native/backup",
+    "cytoscape": "^3.35.1",
+    "opencc-js": "^1.4.2"
   }
 }

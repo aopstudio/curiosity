@@ -20,6 +20,17 @@
 
 /frontend/*
 !/frontend/capacitor.config.ts
+!/frontend/mobile.config.ts
+# Local Capacitor source plugin. Generated platform projects remain ignored.
+!/frontend/native/
+/frontend/native/**
+!/frontend/native/**/
+!/frontend/native/backup/package.json
+!/frontend/native/backup/Package.swift
+!/frontend/native/backup/ios/Sources/**/*.swift
+!/frontend/native/backup/android/build.gradle
+!/frontend/native/backup/android/src/main/AndroidManifest.xml
+!/frontend/native/backup/android/src/main/java/**/*.java
 !/frontend/package.json
 !/frontend/package-lock.json
 !/frontend/svelte.config.js
