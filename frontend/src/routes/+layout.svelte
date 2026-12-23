@@ -6,6 +6,8 @@
 	beforeNavigate(({ type }) => { trail.restoring = type === 'popstate'; });
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import { Capacitor } from '@capacitor/core';
+	import { App } from '@capacitor/app';
 	import { deviceOnly, TOKEN_KEY, getToken } from '$lib/api';
 	import { session } from '$lib/session.svelte';
 	import { toast } from '$lib/toast.svelte';
@@ -31,13 +33,28 @@
 				/* installable PWA is a progressive enhancement */
 			});
 		}
+		if (deviceOnly && Capacitor.getPlatform() === 'android') {
+			const listener = App.addListener('backButton', ({ canGoBack }) => {
+				const modal = document.querySelector<HTMLDialogElement>('dialog[open]');
+				if (modal) {
+					if (modal.dispatchEvent(new Event('cancel', {cancelable:true}))) modal.close();
+				} else if (drawerOpen) {
+					drawerOpen = false;
+				} else if (canGoBack) {
+					history.back();
+				} else {
+					void App.minimizeApp();
+				}
+			});
+			return () => { void listener.then(handle => handle.remove()); };
+		}
 	});
 
 	$effect(() => {
 		// re-apply the theme whenever the stored preference changes
 		const theme = session.prefs?.theme;
 		if (session.ready) session.applyTheme();
-		if (session.ready && !notified) {
+		if (!deviceOnly && session.ready && !notified) {
 			notified = true;
 			setTimeout(maybeNotify, 800);
 		}

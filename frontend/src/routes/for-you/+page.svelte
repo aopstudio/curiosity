@@ -165,6 +165,7 @@
 			<div class="status-banner" role="alert">{error}
 				<button class="text-link" onclick={() => load()}>重试</button>
 				<a href="/journey">打开我的目录</a>
+				{#if deviceOnly}<a href="/search?offline=1">离线选读</a>{/if}
 			</div>
 		{:else if ctx}
 			{#if note}

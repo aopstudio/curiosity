@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { deviceOnly } from "$lib/api";
+	import DeviceRestore from '$lib/components/DeviceRestore.svelte';
+	import ThirdPartyNotices from '$lib/components/ThirdPartyNotices.svelte';
 	import InterestSources from '$lib/components/InterestSources.svelte';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, setToken } from '$lib/api';
 	import { session } from '$lib/session.svelte';
@@ -76,6 +78,7 @@
 	}
 
 	onMount(async () => {
+		const anchor = location.hash.slice(1);
 		if (session.prefs) applyPrefs(session.prefs);
 		nameInput = session.user?.display_name ?? '';
 		if (typeof Notification !== 'undefined') notifPermission = Notification.permission;
@@ -87,6 +90,13 @@
 			toast.show(err instanceof Error ? err.message : '加载兴趣画像失败');
 		} finally {
 			profileLoading = false;
+			// The asynchronously populated profile changes the height above each deep link.
+			if (anchor) {
+				await tick();
+				const target = document.getElementById(anchor);
+				if (location.hash.slice(1) === anchor && target?.classList.contains('settings-section'))
+					target.scrollIntoView({ block:'start', behavior:'instant' });
+			}
 		}
 	});
 
@@ -161,7 +171,7 @@
 	}
 
 	function resetPrefs() {
-		dailyCount = 6;
+		dailyCount = deviceOnly ? 10 : 6;
 		interestPct = 50;
 		crossPct = 30;
 	}
@@ -201,7 +211,7 @@
 				reminder_time: reminderTime,
 				weekly_digest: weeklyDigest
 			});
-			toast.show('通知设置已保存');
+			toast.show(deviceOnly ? '简报设置已保存' : '通知设置已保存');
 		} catch (err) {
 			toast.show(err instanceof Error ? err.message : '保存失败，请重试');
 		} finally {
@@ -534,6 +544,9 @@
 		</section>
 
 		<section class="settings-section" id="notifications">
+			{#if deviceOnly}
+			<h2 class="settings-title">每周简报</h2>
+			{:else}
 			<h2 class="settings-title">通知设置</h2>
 			<p class="settings-desc">
 				Curiosity 不会频繁打扰你。开启后，你可以在设定的时间收到一条「今天的好奇心已备好」的浏览器通知。提醒只在浏览器打开本站时触发，不依赖后台常驻运行。
@@ -555,6 +568,7 @@
 				<label for="reminder-time">提醒时间</label>
 				<input id="reminder-time" class="input" type="time" bind:value={reminderTime} />
 			</div>
+			{/if}
 			<div class="toggle-row" style="margin-top:10px">
 				<div>
 					<div class="toggle-row__label">每周发现</div>
@@ -570,8 +584,9 @@
 			</div>
 			<div class="form-actions">
 				<button class="btn btn--primary" onclick={saveNotifications} disabled={notifBusy}>
-					{notifBusy ? '正在保存…' : '保存通知设置'}
+					{notifBusy ? '正在保存…' : deviceOnly ? '保存简报设置' : '保存通知设置'}
 				</button>
+				{#if !deviceOnly}
 				{#if notifPermission === 'granted'}
 					<span class="small muted">浏览器通知已允许</span>
 				{:else if notifPermission === 'denied'}
@@ -580,6 +595,7 @@
 					<span class="small muted">当前浏览器不支持通知</span>
 				{:else}
 					<button class="btn btn--ghost" onclick={requestNotifications}>允许浏览器通知</button>
+				{/if}
 				{/if}
 			</div>
 		</section>
@@ -705,7 +721,9 @@
 			<p class="settings-desc">Curiosity 是独立开发的阅读应用，未经维基媒体基金会背书。以下许可适用于相应的第三方内容。</p>
 			<p class="settings-desc">百科文字来自维基百科贡献者，除另有注明外，按 <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hans" target="_blank" rel="noreferrer">CC BY-SA 4.0（署名 · 相同方式共享）</a> 提供。摘要和搜索片段经过节选、纯文本转换及重新排版。可通过各词条的原文链接查看编辑历史和其他署名要求。</p>
 			<p class="settings-desc">实体描述和关系等结构化数据来自 <a href="https://www.wikidata.org/wiki/Wikidata:Copyright" target="_blank" rel="noreferrer">Wikidata</a>，按 <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noreferrer">CC0</a> 提供。</p>
+			{#if deviceOnly}<p class="settings-desc">离线选读根据中文维基百科的相应版本改写，沿用 CC BY-SA 4.0 许可。每篇下方的“来源版本”可以打开对应的原文。</p>{/if}
 			<p class="settings-desc">词条配图来自维基共享资源。每张图片的署名和许可单独列在图下，点击图片来源可查看文件说明和使用条件。</p>
+			<ThirdPartyNotices />
 		</section>
 	</main>
 
