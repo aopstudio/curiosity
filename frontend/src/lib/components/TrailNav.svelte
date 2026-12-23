@@ -1,20 +1,23 @@
 <script lang="ts">
 	import { trail, type PageRef } from '$lib/trail.svelte';
-	let { steps, exploring }: { steps: PageRef[]; exploring: boolean } = $props();
+	let { steps, exploring, offline=false }: { steps: PageRef[]; exploring: boolean; offline?:boolean } = $props();
+	const href = (id:number) => '/article/' + id + (offline ? '?offline=1' : '');
 	const previous = $derived(steps.at(-2));
 </script>
 
 <nav aria-label="本次探索路径">
 	<div>
 		{#if previous}
-			<a href={'/article/' + previous.pageid} onclick={e => trail.link(e, previous!.pageid, 'back')}>← 上一站</a>
+			<a href={href(previous.pageid)} onclick={e => trail.link(e, previous!.pageid, 'back')}>← 上一站</a>
 		{:else}
 			<span>探索起点</span>
 		{/if}
-		{#if exploring}
+		{#if offline}
+			<a href="/search?offline=1">全部选读 →</a>
+		{:else if exploring}
 			<a href="/explore?new=1">从别处出发</a>
 		{:else}
-			<a href="/explore">继续探索 →</a>
+			<a href="/explore">我的知识星图 →</a>
 		{/if}
 	</div>
 	{#if steps.length > 1 || exploring}
@@ -22,7 +25,7 @@
 			{#each steps as step, i}
 				<li>
 					{#if i < steps.length - 1}
-						<a href={'/article/' + step.pageid} onclick={e => trail.link(e, step.pageid, 'back')}>{step.title}</a>
+						<a href={href(step.pageid)} onclick={e => trail.link(e, step.pageid, 'back')}>{step.title}</a>
 					{:else}
 						<strong aria-current="page">{step.title}</strong>
 					{/if}

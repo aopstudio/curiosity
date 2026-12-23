@@ -109,18 +109,29 @@
 		reason = '';
 		hits = [];
 		links = [];
+		categories = [];
 		image = null;
 		const restore = home && trail.restoring && !entry ? trail.home : undefined;
 		trail.restoring = false;
-		const id = restore ?? origin?.pageid ?? Number(page.params.id);
+		const id = restore ?? (focus || Number(page.params.id));
 		try {
 			const enabled = await reloadDirectory(signal);
 			signal.throwIfAborted();
-			online = enabled;
+			online = enabled && !localMode;
 			if (library) return;
+			if (localMode) {
+				if (!detail) return;
+				entry = localEntry(id,saved) ?? null;
+				if (!entry) throw new Error('本机没有这篇摘要，请联网后重试。');
+				visit = trail.visit(entry, undefined, eventId());
+				steps = trail.steps;
+				session.record(visit, 'open', localLinks(id).map(p=>p.title), undefined, true);
+				return;
+			}
 			if (!enabled) throw new Error('当前站点已关闭联网检索。');
-			if (home && !entry && !previous.length && session.prefs?.history_enabled)
-				void resumePoint(lifetime.signal);
+			if (!navigator.onLine && (detail || home || query || path !== '/search'))
+				throw new Error('当前设备已离线，联网后可获取新词条。');
+
 			if (detail || home) {
 				if (detail && (!Number.isSafeInteger(id) || id < 1)) throw new Error('这是旧版链接，请按标题重新搜索。');
 				const result = home && !restore
@@ -159,9 +170,12 @@
 			}
 		} catch (err) {
 			if (signal.aborted) return;
-			entry = detail ? saved.find(i => i.pageid === id) ?? null : null;
-			error = entry ? '暂时无法更新，以下为个人目录中保存的摘要。' :
-				err instanceof Error && !(err instanceof TypeError) ? err.message : '暂时无法连接维基服务，请检查网络或直接打开原站。';
+			online = false;
+			entry = detail ? (deviceOnly ? localEntry(id,saved) : saved.find(i => i.pageid === id)) ?? null : null;
+			error = entry ? (entry.adapted ? '暂时无法更新，以下为离线选读。' : '暂时无法更新，以下为个人目录中保存的摘要。') :
+				err instanceof DOMException && err.name === 'TimeoutError' ? '连接中文维基百科超时，请检查网络后重试。' :
+				err instanceof Error && !(err instanceof TypeError || err instanceof DOMException || err instanceof SyntaxError)
+					? err.message : '暂时无法访问中文维基百科，请检查网络后重试。';
 		} finally {
 			if (!signal.aborted) loading = false;
 		}
@@ -174,10 +188,11 @@
 			if (action === 'remove') await api.del('/api/directory/' + item.pageid);
 			else {
 				const { pageid, title, qid, description, summary, revision } = item;
-				const category = item.pageid === entry?.pageid
+				const category = online && !error && item.pageid === entry?.pageid
 					? categoryEvidence(categories, session.taxonomy?.category_labels)?.category
 					: saved.find(s => s.pageid === pageid)?.category;
 				await api.post('/api/directory', { pageid, title, qid, description, summary, revision, category,
+					...(item.adapted ? {adapted:true} : {}),
 					favorite: action === 'favorite' ? !saved.find(s => s.pageid === pageid)?.favorite : !!current?.favorite });
 			}
 			await reloadDirectory();
@@ -293,11 +308,12 @@
 				<input type="search" class="input" aria-label="搜索我的收藏" placeholder="搜索收藏中的标题、分类或摘要" bind:value={filter} />
 				<label><input type="checkbox" class="check" bind:checked={likedOnly} /> 只看特别喜欢</label>
 			</div>
-			<p class="small muted" role="status">找到 {filtered.length} 篇 · <WikiNotice /></p>{/if}
+			<p class="small muted" role="status">找到 {filtered.length} 篇{#if filtered.some(item=>!item.adapted)} · <WikiNotice />{/if}</p>{/if}
 		{#each filtered as item (item.pageid)}
 			<article>
 				<h2><a href={'/article/' + item.pageid} onclick={e => trail.link(e, item.pageid, 'directory')}>{item.favorite ? '★ ' : ''}{item.title}</a></h2>
 				<p>{item.summary}</p>
+				{#if item.adapted}<WikiNotice adapted />{/if}
 				<div class="actions">
 					<a class="text-link" href={wiki(item.pageid)} target="_blank" rel="noreferrer">维基百科全文 ↗</a>
 					{#if item.revision}<a class="text-link" href={'https://zh.wikipedia.org/w/index.php?oldid=' + item.revision} target="_blank" rel="noreferrer">收藏版本</a>{/if}
@@ -311,16 +327,30 @@
 			{:else if !error && !legacy}<p>还没有收藏。打开词条摘要，点击「加入目录」就能留在这里。</p><a class="btn btn--primary" href="/search">去搜索</a>{/if}
 		{/each}
 	{:else if entry}
-		{#if steps.length}<TrailNav {steps} {exploring} />{/if}
+		{#if steps.length}<TrailNav {steps} {exploring} offline={localMode} />{/if}
+		{#if graphFirst && !error}<NearStars {entry} {links} {saved} />{/if}
 		<ArticlePreview onRead={() => { if (visit && !error) void session.record(visit, 'read'); }} {image} {entry} {current} {busy} {legacy} {change} />
-		{#if !error}<TopicLinks {links} {entry} enabled={aiEnabled} />{/if}
-		{#if (entry.qid || categories.length) && !error}
+		{#if deviceOnly && !online}
+			{#if localMode}<a class="text-link" href={'/article/'+entry.pageid}>获取最新摘要</a>{/if}
+			{#if localLinks(entry.pageid).length}
+				<h2 class="related">离线关联</h2>
+				<div class="chip-row">
+					{#each localLinks(entry.pageid) as item}
+						<a class="chip" href={'/article/'+item.pageid+'?offline=1'}
+							onclick={e=>trail.link(e,item.pageid,visit?'related':'direct',visit?.pageid)}>{item.title} →</a>
+					{/each}
+				</div>
+			{/if}
+		{/if}
+		{#if !graphFirst && online && !error}<NearStars {entry} {links} {saved} />{/if}
+		{#if online && !error}<TopicLinks {links} {entry} enabled={aiEnabled} />{/if}
+		{#if (entry.qid || categories.length) && online && !error}
 			<h2>知识图谱</h2>
-			<KnowledgeMap pageid={entry.pageid} {categories} {links} qid={entry.qid ?? ''} title={entry.title} />
+			<KnowledgeMap {entry} {categories} {links} />
 		{/if}
 		{#if links.length}
 			<h2>维基百科页面链接</h2>
-			<div class="chip-row">{#each links as title}<a class="chip" href={lookup(title)}>{title}</a>{/each}</div>
+			<div class="chip-row">{#each links as title}<a class="chip" href={'https://zh.wikipedia.org/wiki/' + encodeURIComponent(title.replaceAll(' ', '_'))} onclick={e => openArticle(e, title)}>{title}</a>{/each}</div>
 		{/if}
 	{:else if !error && reason}
 		<div class="actions"><h2>{reason}</h2>{#if !query}<button class="text-link" onclick={load}>换一批 ↻</button>{/if}</div>

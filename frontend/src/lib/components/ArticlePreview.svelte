@@ -28,21 +28,33 @@
 	{/if}
 	<h2>{entry.title}</h2>
 	{#if entry.qid}<a class="text-link" href={'https://www.wikidata.org/wiki/' + entry.qid} target="_blank" rel="noreferrer">{entry.description ? entry.description + ' · ' : ''}Wikidata {entry.qid} ↗</a>{/if}
-	<p class="summary">{entry.summary || '此页面没有可用导言，请前往维基百科查看。'}</p>
+	<p class="summary">{home && !expanded && lead.length>170 ? lead.slice(0,170).join('')+'…' : entry.summary || '此页面没有可用导言，请前往维基百科查看。'}</p>
+	{#if home && lead.length>170}
+		<button class="text-link" aria-expanded={expanded} onclick={()=>expanded=!expanded}>{expanded?'收起摘要':'展开摘要'}</button>
+	{/if}
 	<div class="actions">
-		<a class="btn btn--primary" onclick={onRead} href={'https://zh.wikipedia.org/?curid=' + entry.pageid} target="_blank" rel="noreferrer">在维基百科阅读全文 ↗</a>
+		{#if home}<a class="explore-link" href={'/explore?focus='+entry.pageid}>继续探索 →</a>{/if}
+		<a class={['btn',home?'btn--ghost':'btn--primary']} onclick={onRead} href={'https://zh.wikipedia.org/?curid=' + entry.pageid} target="_blank" rel="noreferrer">在维基百科阅读全文 ↗</a>
 		{#if entry.summary && !legacy}
 			<button class="btn btn--ghost" disabled={busy} onclick={() => change(entry, current ? 'remove' : 'save')}>{current ? '移出目录' : '加入目录'}</button>
 			<button disabled={busy} onclick={() => change(entry, 'favorite')}>{current?.favorite ? '★ 取消特别喜欢' : '☆ 特别喜欢'}</button>
-			{#if current && entry.revision !== current.revision}<button disabled={busy} onclick={() => change(entry, 'save')}>更新摘要</button>{/if}
+			{#if current && !entry.adapted && (entry.revision !== current.revision || current.adapted)}<button disabled={busy} onclick={() => change(entry, 'save')}>更新摘要</button>{/if}
 		{/if}
 	</div>
-	<p class="small muted"><WikiNotice />
+	<p class="small muted"><WikiNotice adapted={entry.adapted} />
 		{#if entry.revision}<a href={'https://zh.wikipedia.org/w/index.php?oldid=' + entry.revision} target="_blank" rel="noreferrer">来源版本</a>{/if}
 		{#if entry.description} · 描述来自 Wikidata（CC0）{/if}</p>
 </article>
 
 <style>
+	.home { margin-top:0; }
+	.home .summary { font-size:17px; line-height:1.85; }
+	.explore-link { display:inline-flex; align-items:center; border-radius:13px; padding:10px 18px; background:var(--accent-deep); color:var(--card); font-size:15px; }
+	.home .actions { gap:10px 12px; }
+	.home .actions a.btn { order:3; border:0; padding:6px 0; box-shadow:none; background:none; color:var(--accent-deep); font-size:13px; }
+	.home figure { float:none; width:100%; margin:0 0 16px; }
+	.home img { max-height:240px; }
+
 	figcaption { overflow-wrap: anywhere; }
 	figure { float: right; width: min(38%,270px); margin: 0 0 12px 22px; }
 	img { max-height: 230px; object-fit: contain; margin: auto; border-radius: 10px; }
