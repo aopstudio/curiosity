@@ -91,10 +91,18 @@ export const api = {
 	del<T>(path: string): Promise<T> {
 		return request<T>(path, { method: 'DELETE' });
 	},
-	async download(path: string, fallbackName: string): Promise<void> {
-		const blob = deviceOnly
-			? new Blob([JSON.stringify(await request(path))], { type: 'application/json' })
-			: await fetchExport(path);
+	async download(path: string, fallbackName: string) {
+		let blob: Blob;
+		if (deviceOnly) {
+			const json = JSON.stringify(await request(path));
+			const { Capacitor, registerPlugin } = await import('@capacitor/core');
+			if (Capacitor.isNativePlatform()) {
+				const picker = registerPlugin<{ save(options:{json:string}):Promise<{saved:boolean}> }>('CuriosityBackup');
+				const result = await picker.save({json});
+				return result.saved ? 'saved' : 'cancelled';
+			}
+			blob = new Blob([json], { type: 'application/json' });
+		} else blob = await fetchExport(path);
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement('a');
 		a.href = url;
@@ -103,6 +111,7 @@ export const api = {
 		a.click();
 		a.remove();
 		setTimeout(() => URL.revokeObjectURL(url), 2000);
+		return 'download';
 	}
 };
 

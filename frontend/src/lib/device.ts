@@ -1,21 +1,11 @@
 // One device, one private reader. Read/modify/write in a single IndexedDB transaction.
+import { lineage } from './atlas';
+import { decodeBackup, makeBackup } from './backup';
+import { withReader, newId, type Reader, type Access } from './deviceStore';
 import { ApiError } from './api';
 import { domains, labels } from './domains';
-import type { Preferences, Visit, DirectoryProfile, InterestOrigin } from './types';
-import type { Saved } from './wiki';
-import type { PickCode } from './daily';
+import type { DirectoryProfile, InterestOrigin } from './types';
 
-interface Reader {
-	id: string;
-	prefs: Preferences;
-	saved: (Saved & {since: number})[];
-	visits: Visit[];
-	rules: DirectoryProfile['rules'];
-	batch?: { date:string; revision:string; items:PickCode[] };
-}
-function newId() {
-	return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,'0')).join('');
-}
 const day = 86400000;
 function dateKey(d: Date) {
 	return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
@@ -148,10 +138,29 @@ function handle(s:Reader, path:string, method:string, body:ReturnType<typeof JSO
 		case 'GET /api/directory/interest': return interest(s);
 		case 'POST /api/activity':
 			if (!prefs.history_enabled || prefs.history_version!==body.version) throw new ApiError('历史设置已变更',409);
+			if (s.visits.some(v=>v.event_id===body.event_id)) return {recorded:false};
+			if (body.parent_id && !s.visits.some(v=> v.event_id===body.parent_id && v.event_type==='open' &&
+				v.pageid===(body.event_type==='open' && body.source==='related' ? body.from_pageid : body.pageid)))
+				throw new ApiError('原探索记录不存在或已更改',409);
 			s.visits.unshift({...body,timestamp:now.toISOString()});
-			return {};
+			return {recorded:true};
+		case 'GET /api/activity/atlas':
+			return {enabled:prefs.history_enabled, version:prefs.history_version,
+				items:prefs.history_enabled?lineage([...s.visits].reverse()).filter(v=>v.event_type==='open'):[]};
+		case 'POST /api/activity/remove': {
+			if (!prefs.history_enabled || prefs.history_version!==body.version) throw new ApiError('历史设置已变更',409);
+			const removed = new Set<string>();
+			for (const row of lineage([...s.visits].reverse())) {
+				if ((!row.parent_id && row.event_type==='open' && row.event_id===body.root_id) ||
+					(row.parent_id && removed.has(row.parent_id))) removed.add(row.event_id);
+			}
+			if (!removed.size) throw new ApiError('找不到这条探索路径',404);
+			s.visits=s.visits.filter(v=>!removed.has(v.event_id));
+			reset();
+			return {removed:removed.size,history_version:++prefs.history_version};
+		}
 		case 'DELETE /api/activity': {
-			const removed=s.visits.length;
+			const removed=snapshot.count;
 			s.visits=[]; reset();
 			return {removed,history_version:++prefs.history_version};
 		}
@@ -186,29 +195,51 @@ function handle(s:Reader, path:string, method:string, body:ReturnType<typeof JSO
 	throw new ApiError('本机模式不支持此功能',404);
 }
 
-export function deviceRequest(path:string, options:RequestInit) {
-	return new Promise<unknown>((resolve,reject)=>{
-		const open=indexedDB.open('curiosity-device',1);
-		open.onupgradeneeded=()=>open.result.createObjectStore('reader');
-		open.onerror=()=>reject(new Error('无法打开本机存储'));
-		open.onsuccess=()=>{
-			const db=open.result;
-			const tx=db.transaction('reader','readwrite');
-			db.close();
-			const store=tx.objectStore('reader');
-			const read=store.get('v1');
-			let result:unknown;
-			read.onsuccess=()=>{
-				try {
-					options.signal?.throwIfAborted();
-					const state:Reader=read.result??fresh();
-					const expired=state.batch && state.batch.date!==dateKey(new Date());
-					result=handle(state,path,options);
-					if (!read.result || expired || options.method) store.put(state,'v1');
-				} catch (e) { reject(e); tx.abort(); }
-			};
-			tx.oncomplete=()=>resolve(result);
-			tx.onabort=()=>reject(new Error('本机数据未保存，请检查存储空间'));
-		};
+// The storage layer loads only what a route can use. Append checks touch two
+// indexed records at most. Removing an entire branch deliberately scans its tree.
+function accessFor(route:string):Access {
+	switch (route) {
+		case 'POST /api/auth/guest': return {expireBatch:true};
+		case 'GET /api/auth/export':
+		case 'GET /api/journey/directory':
+			return {saved:true,history:'all'};
+		case 'GET /api/device/summary': return {saved:true,history:'count'};
+		case 'POST /api/device/restore':
+		case 'DELETE /api/auth/me':
+			return {saveBookmarks:true,replaceVisits:true};
+		case 'GET /api/directory': return {saved:true};
+		case 'POST /api/directory': return {saved:true,saveBookmarks:true};
+		case 'PATCH /api/profile':
+		case 'GET /api/directory/interest':
+			return {saved:true,history:'profile'};
+		case 'GET /api/recommendations/directory':
+			return {saved:true,history:'profile',expireBatch:true};
+		case 'GET /api/activity/recent': return {history:'recent'};
+		case 'GET /api/activity/atlas': return {history:'all'};
+		case 'POST /api/activity': return {history:'append'};
+		case 'POST /api/activity/remove': return {history:'all',replaceVisits:true};
+		case 'DELETE /api/activity': return {history:'count',replaceVisits:true};
+		default: return route.startsWith('DELETE /api/directory/') ? {saved:true,saveBookmarks:true} : {};
+	}
+}
+
+let activeReader:string | undefined;
+export async function deviceRequest(path:string, options:RequestInit) {
+	const method = options.method || 'GET';
+	const body = JSON.parse(String(options.body || '{}'));
+	const route = method+' '+path;
+	const access = accessFor(route);
+	access.signal = options.signal;
+	access.write = method !== 'GET' && route !== 'POST /api/auth/guest';
+	if (access.history === 'append') access.event = body;
+	let nextId:string | undefined;
+	const result = await withReader(access,fresh,(s,snapshot)=>{
+		if (activeReader && activeReader !== s.id)
+			throw new ApiError('本机数据已在其他页面更换，请重新打开。',409);
+		const value = handle(s,path,method,body,snapshot);
+		nextId = s.id;
+		return value;
 	});
+	activeReader = nextId;
+	return result;
 }

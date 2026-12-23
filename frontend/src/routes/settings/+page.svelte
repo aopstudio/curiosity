@@ -276,8 +276,8 @@
 		if (dataBusy) return;
 		dataBusy = true;
 		try {
-			await api.download('/api/auth/export', 'curiosity-data.json');
-			toast.show('已导出你的 Curiosity 数据');
+			const result = await api.download('/api/auth/export', 'curiosity-data.json');
+			if (result !== 'cancelled') toast.show(result === 'saved' ? '备份文件已保存' : '已开始下载，请在下载列表中查看。');
 		} catch (err) {
 			toast.show(err instanceof Error ? err.message : '导出失败');
 		} finally {
@@ -670,30 +670,34 @@
 			<div class="toggle-row">
 				<div>
 					<div class="toggle-row__label">保存探索历史</div>
-					<div class="toggle-row__hint">开启后记录打开摘要、点击原文的时间、来源、页面及实体编号和上一站，用于继续阅读、回顾和推荐。不会记录搜索原文或正文。</div>
+					<div class="toggle-row__hint">开启后保存打开摘要、点击原文的时间、来源、页面和实体编号、领域及访问之间的路径，用于知识星图、回顾和推荐。历史不保存搜索原文或正文。星图会按页面编号向维基百科查询名称和关联。</div>
 				</div>
 				<button class={['switch', { 'is-on': session.prefs?.history_enabled }]} role="switch"
 					aria-label="保存探索历史" aria-checked={!!session.prefs?.history_enabled}
 					disabled={dataBusy} onclick={toggleHistory}></button>
 			</div>
 			<p class="settings-desc">
-				关闭后停止记录，旧历史保留但不展示、不参与推荐。切换开关或清除会重置本次路径。浏览器自身的访问记录需另行管理。
+				关闭后仅在内存中显示当前路径，旧历史保留但不展示、不参与推荐。切换开关或清除会重置本次路径。浏览器自身的访问记录需另行管理。
 
 			</p>
 			<div class="form-actions" style="margin-top:0">
 				<button class="btn btn--ghost" onclick={exportData} disabled={dataBusy}>
 					<Icon name="download" size={15} /> 导出我的数据
 				</button>
+				{#if deviceOnly}<DeviceRestore bind:busy={dataBusy} />{/if}
 				<button class="btn btn--ghost" onclick={clearActivity} disabled={dataBusy}>清除探索历史</button>
 				{#if !deviceOnly}<button class="btn btn--ghost" onclick={clearHistory} disabled={dataBusy}>清除旧版浏览历史</button>{/if}
 			</div>
+			{#if deviceOnly}
+				<p class="small muted" style="margin-top:12px">JSON 备份包含收藏、偏好、反馈和已停用的历史。文件未加密，请妥善保存。恢复前可以先核对条数。</p>
+			{/if}
 			<div class="danger-zone">
 				<button class="btn btn--danger" onclick={deleteAccount} disabled={dataBusy}>
 					<Icon name="trash" size={15} /> {deviceOnly ? '删除本机全部数据' : '删除账户与全部数据'}
 				</button>
 			</div>
 			<p class="small muted" style="margin-top:14px">
-				删除后无法恢复。
+				{deviceOnly ? '删除会清空本机记录，已导出的备份文件仍由你保管。' : '删除后无法恢复。'}
 			</p>
 		</section>
 		<section class="settings-section" id="copyright">
