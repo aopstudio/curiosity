@@ -104,6 +104,7 @@
 		controller.abort();
 		controller = new AbortController();
 		const { signal } = controller;
+		visit = undefined;
 		loading = true;
 		error = '';
 		reason = '';
@@ -140,12 +141,14 @@
 				signal.throwIfAborted();
 				entry = result.entry;
 				if (home) trail.home = entry.pageid;
-				if (origin && trail.current?.pageid === entry.pageid) {
-					visit = origin;
-				} else {
-					visit = trail.visit(entry, home && !restore ? 'random' : undefined, eventId());
-					session.record(visit, 'open', result.links, categoryEvidence(result.categories,session.taxonomy?.category_labels)?.domain,
-						result.moreLinks);
+				if (!home) {
+					if (origin && trail.current?.pageid === entry.pageid) {
+						visit = origin;
+					} else {
+						visit = trail.visit(entry, undefined, eventId());
+						session.record(visit, 'open', result.links, categoryEvidence(result.categories,session.taxonomy?.category_labels)?.domain,
+							result.moreLinks);
+					}
 				}
 
 				steps = trail.steps;
@@ -179,6 +182,15 @@
 		} finally {
 			if (!signal.aborted) loading = false;
 		}
+	}
+
+	function readHome() {
+		if (error || !entry) return;
+		if (!visit) {
+			visit = trail.visit(entry, 'random', eventId());
+			session.record(visit, 'open', links, categoryEvidence(categories, session.taxonomy?.category_labels)?.domain);
+		}
+		session.record(visit, 'read');
 	}
 
 	async function change(item: Entry, action: 'save' | 'favorite' | 'remove') {
@@ -280,7 +292,7 @@
 					<div class="loading-block" role="status">正在查询…</div>
 				{:else if entry}
 					{#key entry.pageid}
-						<ArticlePreview home onRead={() => { if (visit && !error) session.record(visit, 'read'); }} {image} {entry} {current} {busy} {legacy} {change} />
+						<ArticlePreview home onRead={readHome} onContinue={e=>{if(entry) trail.link(e, entry.pageid, 'random');}} {image} {entry} {current} {busy} {legacy} {change} />
 						<NearStars compact {entry} {links} {saved} />
 					{/key}
 				{/if}

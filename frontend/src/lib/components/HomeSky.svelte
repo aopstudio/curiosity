@@ -9,8 +9,7 @@
 	const data = $derived(journal.view(saved,session.taxonomy?.category_labels));
 	const keep = $derived(session.prefs?.history_enabled);
 	const last = $derived(data.steps.at(-1));
-	const prior = $derived(data.steps.findLast(s=>s.source!=='random' && s.event_id!==last?.event_id) ?? data.steps.at(-2));
-	const previous = $derived(prior ? routeTo(data,prior) : []);
+	const previous = $derived(last ? routeTo(data,last) : []);
 	const newCount = $derived(data.nodes.filter(n=>Date.parse(data.steps[n.first].timestamp)>=Date.now()-7*86400000).length);
 	const areas = $derived(new Set(data.nodes.map(n=>n.domain).filter(d=>d!=='unknown')));
 	const bridge = $derived(data.bridges.at(-1));

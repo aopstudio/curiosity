@@ -1,10 +1,11 @@
 <script lang="ts">
 	import WikiNotice from '$lib/components/WikiNotice.svelte';
 	import type { Entry, Illustration, Saved } from '$lib/wiki';
-	let { home=false, entry, onRead, image, current, busy, legacy, change }: {
+	let { home=false, entry, onRead, onContinue, image, current, busy, legacy, change }: {
 		home?: boolean;
 		entry: Entry;
 		onRead: () => void;
+		onContinue?: (event: MouseEvent) => void;
 		image: Illustration | null;
 		current?: Saved;
 		busy: boolean;
@@ -33,7 +34,7 @@
 		<button class="text-link" aria-expanded={expanded} onclick={()=>expanded=!expanded}>{expanded?'收起摘要':'展开摘要'}</button>
 	{/if}
 	<div class="actions">
-		{#if home}<a class="explore-link" href={'/explore?focus='+entry.pageid}>继续探索 →</a>{/if}
+		{#if home}<a class="explore-link" href={'/explore?focus='+entry.pageid} onclick={onContinue}>继续探索 →</a>{/if}
 		<a class={['btn',home?'btn--ghost':'btn--primary']} onclick={onRead} href={'https://zh.wikipedia.org/?curid=' + entry.pageid} target="_blank" rel="noreferrer">在维基百科阅读全文 ↗</a>
 		{#if entry.summary && !legacy}
 			<button class="btn btn--ghost" disabled={busy} onclick={() => change(entry, current ? 'remove' : 'save')}>{current ? '移出目录' : '加入目录'}</button>
