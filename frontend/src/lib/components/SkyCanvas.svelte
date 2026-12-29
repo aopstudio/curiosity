@@ -10,9 +10,15 @@
 	const uid = $props.id();
 	let width = $state(640), height = $state(400);
 	let zoom = $state(1), dx = $state(0), dy = $state(0);
-	// Inline maps share a scrollable article. At their fitted size a one-finger
-	// swipe belongs to the page, while two fingers can still zoom the map.
-	const reading = $derived(local && zoom <= 1.0001);
+	let engaged = $state(false);
+	let fullscreen = $state(false);
+	let root = $state<HTMLElement>();
+	let fullscreenButton = $state<HTMLButtonElement>();
+	// Inline maps share a scrollable article. Until the reader focuses the map,
+	// a one-finger vertical swipe belongs to the page. A tap, zoom control,
+	// pinch or sideways drag claims the gesture for the map at any zoom level.
+	// Leaving focus keeps an already magnified map pannable as before.
+	const reading = $derived(local && !engaged && zoom <= 1.0001);
 	let dragging = $state(false);
 	let overview = $state<HTMLCanvasElement>();
 	const full = $derived(layout ?? sky);
@@ -136,6 +142,40 @@
 		}
 		return result;
 	});
+	$effect(()=>{
+		if (!fullscreen) return;
+		const htmlOverflow = document.documentElement.style.overflow;
+		const bodyOverflow = document.body.style.overflow;
+		document.documentElement.style.overflow='hidden';
+		document.body.style.overflow='hidden';
+		function key(e:KeyboardEvent) {
+			if (e.key==='Escape') { e.preventDefault(); closeFullscreen(); }
+		}
+		window.addEventListener('keydown',key);
+		return ()=>{
+			document.documentElement.style.overflow=htmlOverflow;
+			document.body.style.overflow=bodyOverflow;
+			window.removeEventListener('keydown',key);
+		};
+	});
+	$effect(()=>{
+		if (!local || !engaged || fullscreen || !root) return;
+		function release(e:PointerEvent) {
+			if (e.target instanceof Node && !root?.contains(e.target)) engaged=false;
+		}
+		document.addEventListener('pointerdown',release,true);
+		return ()=>document.removeEventListener('pointerdown',release,true);
+	});
+	function engage() { if (!compact) engaged=true; }
+	function toggleFullscreen() {
+		engage();
+		fullscreen=!fullscreen;
+		if (fullscreen) fullscreenButton?.focus();
+	}
+	function closeFullscreen() {
+		fullscreen=false;
+		queueMicrotask(()=>fullscreenButton?.focus());
+	}
 	export function reset() { zoom=1; dx=dy=0; }
 	export function locate(id:number) {
 		const p=coords.get(id);
@@ -145,12 +185,12 @@
 		dy=(bounds.y-p.y)*scale;
 	}
 	function magnify(factor:number,x=width/2,y=height/2) {
+		engage();
 		const next=Math.min(Math.max(5,2*zoom/Math.max(scale,0.0001)),Math.max(0.55,zoom*factor));
 		const f=next/zoom;
 		dx=dx*f+(x-width/2)*(1-f);
 		dy=dy*f+(y-height/2+15)*(1-f);
 		zoom=next;
-		if (reading) dx=dy=0;
 	}
 	function gestures(el:HTMLElement) {
 		if (compact) return;
@@ -165,16 +205,21 @@
 			if (e.button!==0 || contacts.size>=2) return;
 			if (!contacts.size) { starting=point(e); moved=false; }
 			contacts.set(e.pointerId,point(e));
-			if (contacts.size===2) { distance=span(); moved=true; }
+			if (contacts.size===2) { engage(); distance=span(); moved=true; }
 		}
 		function move(e:PointerEvent) {
 			const p=contacts.get(e.pointerId);
 			if (!p) return;
 			if (!moved && Math.hypot(e.clientX-starting.x,e.clientY-starting.y)<5) return;
 			if (reading && contacts.size===1 && e.pointerType==='touch') {
-				contacts.set(e.pointerId,point(e));
-				moved=true;
-				return;
+				const across=Math.abs(e.clientX-starting.x), down=Math.abs(e.clientY-starting.y);
+				if (across<=down*1.15) {
+					contacts.set(e.pointerId,point(e));
+					moved=true;
+					return;
+				}
+				// A sideways drag is a map gesture, not page scrolling.
+				engage();
 			}
 			moved=dragging=true;
 			el.setPointerCapture(e.pointerId);
@@ -193,6 +238,7 @@
 		}
 		function click(e:MouseEvent) {
 			if (moved && e.detail>0) { e.stopPropagation(); moved=false; return; }
+			engage();
 			if (!dense || e.target!==el) return;
 			const box=el.getBoundingClientRect();
 			let nearest=18, id:number|undefined;
@@ -237,7 +283,9 @@
 	</div>
 {/snippet}
 
-<div class={['night',{compact,local}]} role="group" aria-label={compact?'星图缩略图':local?'附近的词条':'互动知识星图'}>
+<div bind:this={root} class={['night',{compact,local,fullscreen}]}
+	role={fullscreen?'dialog':'group'} aria-modal={fullscreen?'true':undefined}
+	aria-label={fullscreen?'全屏知识星图':compact?'星图缩略图':local?'附近的词条':'互动知识星图'}>
 	<div class={['sky-field',{dragging,reading}]} bind:clientWidth={width} bind:clientHeight={height} {@attach gestures}>
 		{#if dense}
 		<canvas bind:this={overview} aria-hidden="true"></canvas>
@@ -264,7 +312,12 @@
 		<div class="tools">
 			<button aria-label="放大星图" onclick={()=>magnify(1.42)}><Icon name="plus" size={16}/></button>
 			<button aria-label="缩小星图" onclick={()=>magnify(1/1.42)}><Icon name="minus" size={16}/></button>
-			<button aria-label="重置视图" title="重置视图" onclick={reset}><Icon name="compass" size={17}/></button>
+			<button aria-label="重置视图" title="重置视图" onclick={()=>{engage();reset();}}><Icon name="compass" size={17}/></button>
+			<button class="fullscreen-toggle" bind:this={fullscreenButton}
+				aria-label={fullscreen?'退出全屏':'全屏查看星图'} title={fullscreen?'退出全屏':'全屏查看星图'}
+				aria-pressed={fullscreen} onclick={toggleFullscreen}>
+				<Icon name={fullscreen?'collapse':'expand'} size={16}/>
+			</button>
 		</div>
 		<div class="caption" aria-hidden="true">
 			{#if sky.lines.some(l=>l.kind==='walk')}<span>已走路径</span>{/if}
@@ -308,11 +361,12 @@
 	.unseen button:hover i,.unseen button:focus-visible i { background:#143244; outline-color:#ffda94; }
 	.star.active span { color:#afffda; font-weight:800; }
 	.compact .star span { font-size:11px; }
-	.tools,.caption { display:flex; position:absolute; align-items:center; }
+	.tools,.caption { display:flex; position:absolute; align-items:center; z-index:3; }
 	.tools { bottom:12px; right:12px; border:1px solid #cbffef36; background:#0a2132e8; border-radius:12px; }
 	.tools button { width:36px; height:36px; display:grid; place-items:center; }
+	.tools .fullscreen-toggle { display:none; }
 	.tools button:hover { color:#94f7ce; }
-	.caption { left:16px; bottom:16px; gap:2px 12px; max-width:calc(100% - 154px); flex-wrap:wrap; font-size:11px; color:#d0e7ed; pointer-events:none; }
+	.caption { left:16px; bottom:16px; gap:2px 12px; max-width:calc(100% - 182px); flex-wrap:wrap; font-size:11px; color:#d0e7ed; pointer-events:none; }
 	.caption span { display:flex; align-items:center; gap:5px; }
 	.caption span::before { content:''; width:16px; border-top:2px solid #86d7c6; }
 	.caption .inferred::before { border-top:2px dashed #ffda94; }
@@ -322,6 +376,15 @@
 		.caption { gap:2px 9px; font-size:10px; bottom:11px; left:12px; }
 		.star span { font-size:12px; }
 	}
+	@media(max-width:767px),(hover:none) and (pointer:coarse) {
+		.tools .fullscreen-toggle { display:grid; }
+	}
+	.night.fullscreen { position:fixed; inset:0; z-index:85; width:100vw; height:100vh; height:100dvh;
+		border-radius:0; overscroll-behavior:contain; }
+	.night.fullscreen .tools { right:calc(12px + env(safe-area-inset-right)); bottom:calc(12px + env(safe-area-inset-bottom)); }
+	.night.fullscreen .caption { left:calc(16px + env(safe-area-inset-left)); bottom:calc(16px + env(safe-area-inset-bottom));
+		max-width:calc(100% - 182px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
+	.night.fullscreen .tools .fullscreen-toggle { display:grid; }
 	@media(prefers-reduced-motion:no-preference) {
 		.star.active i { animation:light 1.1s ease-out both; }
 		@keyframes light { from { box-shadow:0 0 0 14px #b5ffdb66,0 0 42px #abeedc; } }

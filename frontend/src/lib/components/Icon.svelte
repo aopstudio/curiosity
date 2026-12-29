@@ -53,6 +53,8 @@
 		refresh: '<path d="M20 11a8 8 0 0 0-14-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14 4.5L20 16M20 20v-4h-4"/>',
 		pin: '<path d="M12 21s6.5-5.6 6.5-11a6.5 6.5 0 1 0-13 0C5.5 15.4 12 21 12 21z"/><circle cx="12" cy="10" r="2.2"/>',
 		compass: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13.4 13.4 8.5 15.5 10.6 10.6z"/>',
+		expand: '<path d="M8.5 3.5h-5v5M3.5 3.5 9 9M15.5 3.5h5v5M20.5 3.5 15 9M8.5 20.5h-5v-5M3.5 20.5 9 15M15.5 20.5h5v-5M20.5 20.5 15 15"/>',
+		collapse: '<path d="M3.5 8.5h5v-5M8.5 8.5 3 3M20.5 8.5h-5v-5M15.5 8.5 21 3M3.5 15.5h5v5M8.5 15.5 3 21M20.5 15.5h-5v5M15.5 15.5 21 21"/>',
 		hourglass: '<path d="M6 3h12M6 21h12M7 3c0 5 4 6 5 9-1 3-5 4-5 9M17 3c0 5-4 6-5 9 1 3 5 4 5 9"/>',
 		atom: '<circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><ellipse cx="12" cy="12" rx="9.5" ry="3.8"/><ellipse cx="12" cy="12" rx="9.5" ry="3.8" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9.5" ry="3.8" transform="rotate(120 12 12)"/>',
 		orbit:

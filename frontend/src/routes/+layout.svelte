@@ -40,10 +40,16 @@
 					if (modal.dispatchEvent(new Event('cancel', {cancelable:true}))) modal.close();
 				} else if (drawerOpen) {
 					drawerOpen = false;
-				} else if (canGoBack) {
-					history.back();
 				} else {
-					void App.minimizeApp();
+					// Full-screen maps and other in-page dialogs dismiss on Escape.
+					const overlay = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
+					if (overlay) {
+						overlay.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true,cancelable:true}));
+					} else if (canGoBack) {
+						history.back();
+					} else {
+						void App.minimizeApp();
+					}
 				}
 			});
 			return () => { void listener.then(handle => handle.remove()); };
